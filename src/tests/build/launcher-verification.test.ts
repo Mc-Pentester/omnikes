@@ -6,6 +6,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 describe('Windows Launcher Verification', () => {
+  it('should pass the release version to Inno Setup from the resolved package version', () => {
+    const packaging = readFileSync(path.join(root, 'scripts', 'package-windows.ps1'), 'utf8');
+    expect(packaging).toContain('& $iscc "/DMyAppVersion=$appVersion" "installer\\OmniKes.iss"');
+    expect(packaging).toContain('Write-Host "Packaging OmniKes application version: $appVersion"');
+  });
+
   const root = process.cwd();
   const installerPath = path.join(root, 'installer');
   const launcherPath = path.join(installerPath, 'OmniKesLauncher.cmd');
