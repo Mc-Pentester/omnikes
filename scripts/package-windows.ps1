@@ -290,7 +290,7 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $launcherExe)) {
 }
 Write-Host "Native Windows launcher built: $launcherExe"
 
-& $iscc "installer\OmniKes.iss"
+& $iscc "/DMyAppVersion=$appVersion" "installer\OmniKes.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
 
 $expectedInstaller = Join-Path $root "dist\installer\OmniKes-Setup-$appVersion-x64.exe"
