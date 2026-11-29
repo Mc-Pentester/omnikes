@@ -59,6 +59,8 @@ describe('Windows Launcher Verification', () => {
     expect(packaging).toContain('$nodeVersion = "22.22.2"');
     expect(packaging).toContain('node-v$nodeVersion-win-x64');
     expect(packaging).toContain('$packagedNodeVersion -ne "v$nodeVersion"');
+    expect(packaging).toContain('& $iscc "/DMyAppVersion=$appVersion" "installer\\OmniKes.iss"');
+    expect(packaging).toContain('$env:APP_VERSION = $appVersion');
   });
 
   it('should have OmniKesLauncher.cmd as the hidden internal startup helper', () => {
