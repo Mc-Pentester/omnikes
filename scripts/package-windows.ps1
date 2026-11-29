@@ -77,15 +77,19 @@ $logoSource = Join-Path $root "public/branding/omnikes-logo.jpeg"
 $logoTarget = Join-Path $installer "omnikes-logo.jpeg"
 if (-not (Test-Path $logoSource)) { throw "OmniKes splash logo is missing: $logoSource" }
 Copy-Item $logoSource $logoTarget -Force
-$logoImage = [System.Drawing.Image]::FromFile($logoTarget)
-try {
-  if ($logoImage.Width -lt 1000 -or $logoImage.Height -lt 400) {
-    throw "OmniKes splash logo must be at least 1000x400 pixels; found $($logoImage.Width)x$($logoImage.Height)."
-  }
-  Write-Host "OmniKes splash logo verified: $($logoImage.Width)x$($logoImage.Height)."
+# Validate JPEG dimensions with Node.js instead of System.Drawing. This works on
+# GitHub-hosted Windows runners without loading optional .NET drawing assemblies.
+$jpegVerifier = Join-Path $PSScriptRoot "verify-jpeg-dimensions.cjs"
+if (-not (Test-Path $jpegVerifier)) {
+  throw "Portable JPEG dimension verifier is missing: $jpegVerifier"
 }
-finally {
-  $logoImage.Dispose()
+node $jpegVerifier --self-test
+if ($LASTEXITCODE -ne 0) {
+  throw "Portable JPEG dimension verifier self-tests failed."
+}
+node $jpegVerifier $logoTarget
+if ($LASTEXITCODE -ne 0) {
+  throw "OmniKes splash logo validation failed."
 }
 
 Copy-Item (Join-Path $standalone "*") $app -Recurse -Force
