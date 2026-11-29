@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 "use strict";
 
+// This file is intentionally CommonJS (.cjs); Node.js requires require() here.
+// Keep the lint exceptions local to these built-in module imports.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const fs = require("node:fs");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const assert = require("node:assert/strict");
 
 const SOF_MARKERS = new Set([
