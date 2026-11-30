@@ -79,7 +79,6 @@ export default function PlatformSubscriptionsPage() {
   useEffect(() => {
     if (authLoading) return;
     if (!user?.id || user.canManagePlatformSubscriptions !== true) {
-      setLoading(false);
       return;
     }
 
