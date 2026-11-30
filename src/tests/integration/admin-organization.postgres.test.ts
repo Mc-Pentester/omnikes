@@ -151,86 +151,63 @@ describe('P0-25-D.1 - real PostgreSQL organization administration', () => {
         module: 'test',
       },
     });
+    const createdRoleIds: string[] = [];
 
-    const [globalA, globalB, scopedA, scopedB, legacyGlobal] = await Promise.all([
-      prisma.role.create({
-        data: {
-          organizationId: orgAId,
-          name: `P0-25-D3-GLOBAL-A-${suffix}`,
-          isGlobal: true,
-        },
-      }),
-      prisma.role.create({
-        data: {
-          organizationId: orgBId,
-          name: `P0-25-D3-GLOBAL-B-${suffix}`,
-          isGlobal: true,
-        },
-      }),
-      prisma.role.create({
-        data: {
-          organizationId: orgAId,
-          name: `P0-25-D3-SCOPED-A-${suffix}`,
-          isGlobal: false,
-          storeId: null,
-        },
-      }),
-      prisma.role.create({
-        data: {
-          organizationId: orgBId,
-          name: `P0-25-D3-SCOPED-B-${suffix}`,
-          isGlobal: false,
-          storeId: null,
-        },
-      }),
-      prisma.role.create({
-        data: {
-          organizationId: null,
-          name: `P0-25-D3-LEGACY-GLOBAL-${suffix}`,
-          isGlobal: true,
-        },
-      }),
-    ]);
+    try {
+      const globalA = await prisma.role.create({
+        data: { organizationId: orgAId, name: `P0-25-D3-GLOBAL-A-${suffix}`, isGlobal: true },
+      });
+      createdRoleIds.push(globalA.id);
+      const globalB = await prisma.role.create({
+        data: { organizationId: orgBId, name: `P0-25-D3-GLOBAL-B-${suffix}`, isGlobal: true },
+      });
+      createdRoleIds.push(globalB.id);
+      const scopedA = await prisma.role.create({
+        data: { organizationId: orgAId, name: `P0-25-D3-SCOPED-A-${suffix}`, isGlobal: false, storeId: null },
+      });
+      createdRoleIds.push(scopedA.id);
+      const scopedB = await prisma.role.create({
+        data: { organizationId: orgBId, name: `P0-25-D3-SCOPED-B-${suffix}`, isGlobal: false, storeId: null },
+      });
+      createdRoleIds.push(scopedB.id);
+      const legacyGlobal = await prisma.role.create({
+        data: { organizationId: null, name: `P0-25-D3-LEGACY-GLOBAL-${suffix}`, isGlobal: true },
+      });
+      createdRoleIds.push(legacyGlobal.id);
 
-    await prisma.rolePermission.create({
-      data: {
-        roleId: globalB.id,
-        permissionId: permission.id,
-      },
-    });
+      await prisma.rolePermission.create({
+        data: { roleId: globalB.id, permissionId: permission.id },
+      });
 
-    await prisma.userRole.createMany({
-      data: [
-        { userId: adminId, roleId: globalA.id },
-        { userId: adminId, roleId: globalB.id },
-        { userId: adminId, roleId: scopedA.id },
-        { userId: adminId, roleId: scopedB.id },
-        { userId: adminId, roleId: legacyGlobal.id },
-      ],
-    });
+      await prisma.userRole.createMany({
+        data: [
+          { userId: adminId, roleId: globalA.id },
+          { userId: adminId, roleId: globalB.id },
+          { userId: adminId, roleId: scopedA.id },
+          { userId: adminId, roleId: scopedB.id },
+          { userId: adminId, roleId: legacyGlobal.id },
+        ],
+      });
 
-    const roles = await roleRepository.getUserRoles(adminId);
-    const roleIds = new Set(roles.map((role) => role.id));
+      const roles = await roleRepository.getUserRoles(adminId);
+      const roleIds = new Set(roles.map((role) => role.id));
 
-    expect(roleIds.has(globalA.id)).toBe(true);
-    expect(roleIds.has(scopedA.id)).toBe(true);
-    expect(roleIds.has(globalB.id)).toBe(false);
-    expect(roleIds.has(scopedB.id)).toBe(false);
-    expect(roleIds.has(legacyGlobal.id)).toBe(false);
+      expect(roleIds.has(globalA.id)).toBe(true);
+      expect(roleIds.has(scopedA.id)).toBe(true);
+      expect(roleIds.has(globalB.id)).toBe(false);
+      expect(roleIds.has(scopedB.id)).toBe(false);
+      expect(roleIds.has(legacyGlobal.id)).toBe(false);
 
-    expect(await roleRepository.hasPermission(adminId, permission.code)).toBe(false);
-    expect(await roleRepository.hasGlobalRoleWithPermission(adminId, permission.code)).toBe(false);
-
-    await prisma.role.deleteMany({
-      where: {
-        id: {
-          in: [globalA.id, globalB.id, scopedA.id, scopedB.id, legacyGlobal.id],
-        },
-      },
-    });
-    await prisma.permission.delete({
-      where: { id: permission.id },
-    });
+      expect(await roleRepository.hasPermission(adminId, permission.code)).toBe(false);
+      expect(await roleRepository.hasGlobalRoleWithPermission(adminId, permission.code)).toBe(false);
+    } finally {
+      if (createdRoleIds.length > 0) {
+        await prisma.userRole.deleteMany({ where: { roleId: { in: createdRoleIds } } });
+        await prisma.rolePermission.deleteMany({ where: { roleId: { in: createdRoleIds } } });
+        await prisma.role.deleteMany({ where: { id: { in: createdRoleIds } } });
+      }
+      await prisma.permission.deleteMany({ where: { id: permission.id } });
+    }
   });
 
 

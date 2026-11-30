@@ -11,6 +11,7 @@ const registration = readFileSync(path.join(root, 'src', 'services', 'registrati
 const standardRoles = readFileSync(path.join(root, 'src', 'lib', 'rbac', 'standard-organization-roles.ts'), 'utf8');
 const usersPage = readFileSync(path.join(root, 'src', 'app', 'administration', 'users', 'page.tsx'), 'utf8');
 const lifecycle = readFileSync(path.join(root, 'scripts', 'test-windows-installer-lifecycle.ps1'), 'utf8');
+const adminPermissionMigration = readFileSync(path.join(root, 'prisma', 'migrations', '20261130150000_sync_admin_role_permissions', 'migration.sql'), 'utf8');
 const rbacCatalog = JSON.parse(readFileSync(path.join(root, 'config', 'rbac-catalog.json'), 'utf8')) as { permissionCodes: string[]; standardRoles: Array<{ name: string }> };
 
 describe('Windows installer RBAC bootstrap', () => {
@@ -28,7 +29,7 @@ describe('Windows installer RBAC bootstrap', () => {
     expect(registration).toContain('provisionStandardOrganizationRoles(tx, organization.id)');
     expect(registration).toContain('roleId: adminRoleId');
     expect(standardRoles).toContain('rbacCatalog.standardRoles');
-    expect(standardRoles).toContain('never overwrite their permissions or description');
+    expect(standardRoles).toContain('Other existing organization roles may be customized; preserve them.');
     expect(lifecycle).toContain('$baseUrl/api/admin/roles');
     expect(lifecycle).toContain('FIRST ORGANIZATION STANDARD RBAC ROLES: PASS');
     expect(rbacCatalog.standardRoles.map((role) => role.name)).toEqual(expect.arrayContaining([
@@ -37,6 +38,19 @@ describe('Windows installer RBAC bootstrap', () => {
       'ACCOUNTANT', 'SALES_MANAGER', 'CUSTOMER_SERVICE',
       'STORE_MANAGER', 'SELLER', 'AUDITOR',
     ]));
+  });
+
+  it('keeps existing ADMIN roles synchronized with every tenant permission', () => {
+    expect(standardRoles).toContain("definition.name === 'ADMIN' && definition.permissionCodes === null");
+    expect(standardRoles).toContain('skipDuplicates: true');
+    expect(initializer).toContain("definition.name === 'ADMIN' && definition.permissionCodes === null");
+    expect(initializer).toContain('selectedPermissions.map((permission) => ({ roleId: existing.id, permissionId: permission.id }))');
+    expect(adminPermissionMigration).toContain(`r."name" = 'ADMIN'`);
+    expect(standardRoles).toContain("permission.module !== 'test'");
+    expect(initializer).toContain("where: { module: { not: 'test' } }");
+    expect(adminPermissionMigration).toContain('CROSS JOIN "permissions"');
+    expect(adminPermissionMigration).toContain('p."module" <> \'test\'');
+    expect(adminPermissionMigration).toContain('ON CONFLICT ("roleId", "permissionId") DO NOTHING');
   });
 
   it('defaults new employee accounts to CASHIER instead of the privileged ADMIN role', () => {
