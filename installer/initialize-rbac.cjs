@@ -87,7 +87,11 @@ async function main() {
   const organizations = await prisma.organization.findMany({ select: { id: true } });
   for (const organization of organizations) {
     await prisma.$transaction(async (tx) => {
-      const catalog = await tx.permission.findMany({ select: { id: true, code: true } });
+      // Test-only permissions are never granted to organization roles.
+      const catalog = await tx.permission.findMany({
+        where: { module: { not: 'test' } },
+        select: { id: true, code: true },
+      });
 
       for (const definition of standardRoles) {
         const existing = await tx.role.findFirst({

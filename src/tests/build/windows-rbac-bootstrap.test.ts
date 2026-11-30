@@ -46,7 +46,10 @@ describe('Windows installer RBAC bootstrap', () => {
     expect(initializer).toContain("definition.name === 'ADMIN' && definition.permissionCodes === null");
     expect(initializer).toContain('selectedPermissions.map((permission) => ({ roleId: existing.id, permissionId: permission.id }))');
     expect(adminPermissionMigration).toContain(`r."name" = 'ADMIN'`);
+    expect(standardRoles).toContain("permission.module !== 'test'");
+    expect(initializer).toContain("where: { module: { not: 'test' } }");
     expect(adminPermissionMigration).toContain('CROSS JOIN "permissions"');
+    expect(adminPermissionMigration).toContain('p."module" <> \'test\'');
     expect(adminPermissionMigration).toContain('ON CONFLICT ("roleId", "permissionId") DO NOTHING');
   });
 

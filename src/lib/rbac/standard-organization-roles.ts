@@ -36,16 +36,17 @@ export async function provisionStandardOrganizationRoles(
   organizationId: string,
 ): Promise<{ adminRoleId: string }> {
   await ensureStandardPermissionCatalog(tx);
-  const catalog = await tx.permission.findMany({ select: { id: true, code: true } });
+  const catalog = await tx.permission.findMany({ select: { id: true, code: true, module: true } });
+  const tenantCatalog = catalog.filter((permission) => permission.module !== 'test');
   const permissionIdByCode = new Map(catalog.map((permission) => [permission.code, permission.id]));
-  if (catalog.length === 0) {
+  if (tenantCatalog.length === 0) {
     throw new Error('No permissions are configured; cannot provision standard organization roles.');
   }
 
   let adminRoleId = '';
   for (const definition of STANDARD_ORGANIZATION_ROLES) {
     const permissionIds = definition.permissionCodes === null
-      ? catalog.map((permission) => permission.id)
+      ? tenantCatalog.map((permission) => permission.id)
       : definition.permissionCodes.map((code) => {
           const id = permissionIdByCode.get(code);
           if (!id) throw new Error(`Missing permission "${code}" required by standard role "${definition.name}".`);

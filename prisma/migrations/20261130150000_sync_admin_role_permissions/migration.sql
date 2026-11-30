@@ -11,4 +11,5 @@ CROSS JOIN "permissions" p
 WHERE r."name" = 'ADMIN'
   AND r."isGlobal" = TRUE
   AND r."storeId" IS NULL
+  AND p."module" <> 'test'
 ON CONFLICT ("roleId", "permissionId") DO NOTHING;
