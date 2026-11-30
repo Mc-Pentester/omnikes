@@ -231,7 +231,7 @@ export default function ReceiptPrintPage() {
                 <div>{money(item.unitPrice)} {sale.currencySymbol || sale.currencyCode || 'USD'} / conditionnement</div>
               </td>
               <td className="text-right">{item.quantity}</td>
-              <td className="text-right font-semibold">{money(Number(item.totalPrice))}</td>
+              <td className="text-right font-semibold">{money(Number(item.totalPrice))} {sale.currencySymbol || sale.currencyCode || 'USD'}</td>
             </tr>
           ))}
         </tbody>

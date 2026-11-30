@@ -20,6 +20,9 @@ vi.mock('@omnikes/lib/prisma', () => ({
     organization: {
       findUnique: vi.fn(),
     },
+    currency: {
+      findUnique: vi.fn(),
+    },
     sale: {
       create: vi.fn(),
       findUnique: vi.fn(),
@@ -224,6 +227,8 @@ describe('ProformaService - Conversion', () => {
         total: 110,
         discount: 0,
         applyTax: true,
+        currencyCode: 'HTG',
+        currencySymbol: '$HT',
         notes: 'Test proforma',
         items: [
           {
@@ -293,6 +298,8 @@ describe('ProformaService - Conversion', () => {
             total: 110,
             discount: 0,
             applyTax: true,
+            currencyCode: 'HTG',
+            currencySymbol: '$HT',
             notes: 'Test proforma',
             convertedFromProformaId: mockProformaId,
           }),
@@ -538,7 +545,9 @@ describe('ProformaService - Conversion', () => {
       };
       (prismaMock.organization.findUnique as any).mockResolvedValue({
         id: organizationId, taxEnabled: true, taxRate: 0.18,
+        currency: 'HTG', currencySymbol: '$HT',
       });
+      (prismaMock.currency.findUnique as any).mockResolvedValue({ symbol: 'G' });
       (prismaMock.$transaction as any).mockImplementation(async (callback: any) => callback(tx));
 
       const result = await proformaService.create(organizationId, {
@@ -549,6 +558,12 @@ describe('ProformaService - Conversion', () => {
         items: [{ variantId, quantity: 2 }],
       } as any);
 
+      expect(tx.proforma.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          currencyCode: 'HTG',
+          currencySymbol: '$HT',
+        }),
+      }));
       expect(tx.proforma.update).toHaveBeenCalledWith(expect.objectContaining({
         data: { subtotal: 0.1, tax: 0.02, total: 0.12 },
       }));

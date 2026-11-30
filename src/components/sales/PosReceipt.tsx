@@ -224,7 +224,7 @@ export function PosReceipt({ saleId, onNewSale }: PosReceiptProps) {
                     <div>{money(item.unitPrice)} {sale.currencySymbol || sale.currencyCode || 'USD'} / conditionnement</div>
                   </td>
                   <td className="py-1 text-right align-top">{item.quantity}</td>
-                  <td className="py-1 text-right align-top font-semibold">{money(Number(item.totalPrice))}</td>
+                  <td className="py-1 text-right align-top font-semibold">{money(Number(item.totalPrice))} {sale.currencySymbol || sale.currencyCode || 'USD'}</td>
                 </tr>
               ))}
             </tbody>
