@@ -67,6 +67,7 @@ describe('Subscription entitlements PostgreSQL runtime', () => {
       },
     });
     const req = request();
+    await expect(requireSubscriptionCapability(req, 'inventory.core', 'READ')).resolves.toBeUndefined();
     await expect(requireSubscriptionCapability(req, 'inventory.core', 'WRITE')).resolves.toBeUndefined();
     await expect(requireSubscriptionCapability(req, 'inventory.transfers', 'WRITE'))
       .rejects.toThrow('Subscription entitlement required: inventory.transfers');
