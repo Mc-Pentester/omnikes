@@ -117,6 +117,7 @@ describe('P0-Platform-RBAC - strict platform/tenant separation', () => {
     expect(platformResponse.status).toBe(200);
     const platformBody = await platformResponse.json();
     expect(platformBody.user.canManagePlatformSubscriptions).toBe(true);
+    expect(await platformRoleRepository.canManageSubscriptions(platformUserId)).toBe(true);
   });
 
   it('denies unauthenticated platform subscription access', async () => {
