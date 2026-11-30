@@ -23,7 +23,9 @@ export async function GET(request: NextRequest) {
   try {
     const organizationId = await requireCurrentOrganizationId(request);
     await requirePermission(request, 'report.read');
-    await requireSubscriptionCapability(request, 'reports.advanced', 'READ');
+    // The inventory overview is a standard stock report, included in Essential.
+    // Advanced sales analyses and cross-store analytics remain separately gated.
+    await requireSubscriptionCapability(request, 'inventory.core', 'READ');
 
     const { searchParams } = new URL(request.url);
     const startDate = parseReportDateParam(searchParams.get('startDate'));
