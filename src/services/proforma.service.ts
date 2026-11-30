@@ -31,6 +31,12 @@ export class ProformaService {
 
     const initialTaxRate = organization?.taxEnabled === true ? Number(organization.taxRate) : 0;
     const applyTax = organization?.taxEnabled === true && validatedData.applyTax !== false;
+    const currencyCode = organization?.currency || 'USD';
+    const currencyDefinition = await prisma.currency.findUnique({
+      where: { code: currencyCode },
+      select: { symbol: true },
+    });
+    const currencySymbol = organization?.currencySymbol?.trim() || currencyDefinition?.symbol || currencyCode;
 
     // Verify customer belongs to organization if provided
     if (validatedData.customerId) {
@@ -65,6 +71,8 @@ export class ProformaService {
           total: 0,
           discount: 0,
           taxRate: initialTaxRate,
+          currencyCode,
+          currencySymbol,
           organization: {
             connect: { id: organizationId },
           },
@@ -686,6 +694,8 @@ export class ProformaService {
           total,
           discount,
           applyTax: proforma.applyTax,
+          currencyCode: proforma.currencyCode,
+          currencySymbol: proforma.currencySymbol,
           notes: proforma.notes,
           convertedFromProformaId: proforma.id,
         },

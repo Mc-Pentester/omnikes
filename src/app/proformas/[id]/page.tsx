@@ -21,6 +21,8 @@ interface Proforma {
   total: number;
   discount: number;
   applyTax: boolean;
+  currencyCode?: string;
+  currencySymbol?: string;
   validUntil?: string;
   notes?: string;
   createdAt: string;
@@ -154,7 +156,8 @@ export default function ProformaDetailPage() {
   };
 
   const handleConvert = async () => {
-    if (!confirm(`Convertir la proforma ${proforma?.proformaNumber} en vente ?\n\nTotal: ${typeof proforma?.total === 'number' ? proforma.total.toFixed(2) : Number(proforma?.total).toFixed(2)}\n\nCette action créera une vente sans paiement automatique et sans sortie de stock.`)) {
+    const currencyLabel = proforma?.currencySymbol || proforma?.currencyCode || 'USD';
+    if (!confirm(`Convertir la proforma ${proforma?.proformaNumber} en vente ?\n\nTotal: ${typeof proforma?.total === 'number' ? proforma.total.toFixed(2) : Number(proforma?.total).toFixed(2)} ${currencyLabel}\n\nCette action créera une vente sans paiement automatique et sans sortie de stock.`)) {
       return;
     }
 
@@ -176,6 +179,9 @@ export default function ProformaDetailPage() {
       alert('Erreur lors de la conversion.');
     }
   };
+
+  const currencyLabel = proforma?.currencySymbol || proforma?.currencyCode || 'USD';
+  const formatAmount = (value: number) => `${typeof value === 'number' ? value.toFixed(2) : Number(value).toFixed(2)} ${currencyLabel}`;
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -370,10 +376,10 @@ export default function ProformaDetailPage() {
                               {item.quantity}
                             </td>
                             <td className="px-4 py-3 text-sm text-right">
-                              {typeof item.unitPrice === 'number' ? item.unitPrice.toFixed(2) : Number(item.unitPrice).toFixed(2)}
+                              {formatAmount(item.unitPrice)}
                             </td>
                             <td className="px-4 py-3 text-sm text-right">
-                              {typeof item.totalPrice === 'number' ? item.totalPrice.toFixed(2) : Number(item.totalPrice).toFixed(2)}
+                              {formatAmount(item.totalPrice)}
                             </td>
                           </tr>
                         ))}
@@ -391,14 +397,14 @@ export default function ProformaDetailPage() {
                   <div className="flex justify-between">
                     <span className="text-muted">Sous-total</span>
                     <span className="font-medium">
-                      {typeof proforma.subtotal === 'number' ? proforma.subtotal.toFixed(2) : Number(proforma.subtotal).toFixed(2)}
+                      {formatAmount(proforma.subtotal)}
                     </span>
                   </div>
                   {proforma.discount > 0 && (
                     <div className="flex justify-between text-danger">
                       <span>Remise</span>
                       <span className="font-medium">
-                        -{typeof proforma.discount === 'number' ? proforma.discount.toFixed(2) : Number(proforma.discount).toFixed(2)}
+                        -{formatAmount(proforma.discount)}
                       </span>
                     </div>
                   )}
@@ -406,14 +412,14 @@ export default function ProformaDetailPage() {
                     <div className="flex justify-between">
                       <span className="text-muted">Taxe ({(Number(proforma.taxRate) * 100).toFixed(0)}%)</span>
                       <span className="font-medium">
-                        {typeof proforma.tax === 'number' ? proforma.tax.toFixed(2) : Number(proforma.tax).toFixed(2)}
+                        {formatAmount(proforma.tax)}
                       </span>
                     </div>
                   )}
                   <div className="border-t pt-3 flex justify-between text-lg font-bold">
                     <span>Total</span>
                     <span>
-                      {typeof proforma.total === 'number' ? proforma.total.toFixed(2) : Number(proforma.total).toFixed(2)}
+                      {formatAmount(proforma.total)}
                     </span>
                   </div>
                 </div>

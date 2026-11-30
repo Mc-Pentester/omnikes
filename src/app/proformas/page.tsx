@@ -21,6 +21,8 @@ interface Proforma {
   total: number;
   discount: number;
   applyTax: boolean;
+  currencyCode?: string;
+  currencySymbol?: string;
   validUntil?: string;
   notes?: string;
   createdAt: string;
@@ -126,8 +128,8 @@ export default function ProformasPage() {
     }
   };
 
-  const handleConvert = async (proformaId: string, proformaNumber: string, total: number) => {
-    if (!confirm(`Convertir la proforma ${proformaNumber} en vente ?\n\nTotal: ${total}\n\nCette action créera une vente sans paiement automatique et sans sortie de stock.`)) {
+  const handleConvert = async (proformaId: string, proformaNumber: string, total: number, currencyLabel: string) => {
+    if (!confirm(`Convertir la proforma ${proformaNumber} en vente ?\n\nTotal: ${Number(total).toFixed(2)} ${currencyLabel}\n\nCette action créera une vente sans paiement automatique et sans sortie de stock.`)) {
       return;
     }
 
@@ -285,7 +287,7 @@ export default function ProformasPage() {
                           </span>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-muted">
-                          {typeof proforma.total === 'number' ? proforma.total.toFixed(2) : Number(proforma.total).toFixed(2)}
+                          {typeof proforma.total === 'number' ? proforma.total.toFixed(2) : Number(proforma.total).toFixed(2)} {proforma.currencySymbol || proforma.currencyCode || 'USD'}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-muted">
                           {new Date(proforma.createdAt).toLocaleDateString('fr-FR')}
@@ -312,7 +314,7 @@ export default function ProformasPage() {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => handleConvert(proforma.id, proforma.proformaNumber, proforma.total)}
+                                onClick={() => handleConvert(proforma.id, proforma.proformaNumber, proforma.total, proforma.currencySymbol || proforma.currencyCode || 'USD')}
                               >
                                 Convertir
                               </Button>

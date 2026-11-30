@@ -23,6 +23,8 @@ interface Proforma {
   total: number;
   discount: number;
   applyTax: boolean;
+  currencyCode?: string;
+  currencySymbol?: string;
   validUntil?: string;
   notes?: string;
   createdAt: string;
@@ -73,6 +75,8 @@ export default function ProformaPrintPage() {
 
   const hasActiveSubscription = proforma.organization?.subscriptionStatus === 'ACTIVE'
     && (!proforma.organization.subscriptionExpiresAt || new Date(proforma.organization.subscriptionExpiresAt).getTime() > now);
+  const currencyLabel = proforma.currencySymbol || proforma.currencyCode || 'USD';
+  const moneyWithCurrency = (value: number) => `${money(value)} ${currencyLabel}`;
 
   return (
     <main className="print-page bg-white text-gray-900">
@@ -157,18 +161,18 @@ export default function ProformaPrintPage() {
             <tr key={item.id} className="border-b border-gray-200">
               <td className="py-2">{item.variant?.product?.name || '-'}</td>
               <td className="py-2 text-right">{item.quantity}</td>
-              <td className="py-2 text-right">{money(item.unitPrice)}</td>
-              <td className="py-2 text-right">{money(item.totalPrice)}</td>
+              <td className="py-2 text-right">{moneyWithCurrency(item.unitPrice)}</td>
+              <td className="py-2 text-right">{moneyWithCurrency(item.totalPrice)}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
       <section className="ml-auto w-80 space-y-2 text-sm">
-        <div className="flex justify-between"><span>Sous-total</span><span>{money(proforma.subtotal)}</span></div>
-        {proforma.discount > 0 && <div className="flex justify-between"><span>Remise</span><span>-{money(proforma.discount)}</span></div>}
-        {proforma.applyTax && <div className="flex justify-between"><span>Taxe ({Number(proforma.taxRate) * 100}%)</span><span>{money(proforma.tax)}</span></div>}
-        <div className="flex justify-between border-t-2 border-gray-900 pt-2 text-lg font-bold"><span>Total</span><span>{money(proforma.total)}</span></div>
+        <div className="flex justify-between"><span>Sous-total</span><span>{moneyWithCurrency(proforma.subtotal)}</span></div>
+        {proforma.discount > 0 && <div className="flex justify-between"><span>Remise</span><span>-{moneyWithCurrency(proforma.discount)}</span></div>}
+        {proforma.applyTax && <div className="flex justify-between"><span>Taxe ({Number(proforma.taxRate) * 100}%)</span><span>{moneyWithCurrency(proforma.tax)}</span></div>}
+        <div className="flex justify-between border-t-2 border-gray-900 pt-2 text-lg font-bold"><span>Total</span><span>{moneyWithCurrency(proforma.total)}</span></div>
       </section>
 
       {proforma.notes && (
