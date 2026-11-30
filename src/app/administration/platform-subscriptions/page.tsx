@@ -112,7 +112,7 @@ export default function PlatformSubscriptionsPage() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, user?.id]);
+  }, [authLoading, user?.id, user?.canManagePlatformSubscriptions]);
 
   const save = async (action: 'ACTIVATE' | 'CHANGE_PLAN' | 'CANCEL' | 'GRANT_FREE' | 'REVOKE_FREE') => {
     if (!selectedId) return;
