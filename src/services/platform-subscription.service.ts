@@ -22,7 +22,7 @@ function requirePlatformManage(allowed: boolean) {
 export class PlatformSubscriptionService {
   async list(actorUserId: string) {
     requirePlatformManage(
-      await platformRoleRepository.hasPermission(actorUserId, PLATFORM_SUBSCRIPTION_PERMISSION),
+      await platformRoleRepository.canManageSubscriptions(actorUserId),
     );
 
     return prisma.organization.findMany({
