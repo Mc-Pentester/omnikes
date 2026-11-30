@@ -77,7 +77,11 @@ export default function PlatformSubscriptionsPage() {
   };
 
   useEffect(() => {
-    if (authLoading || !user?.id) return;
+    if (authLoading) return;
+    if (!user?.id || user.canManagePlatformSubscriptions !== true) {
+      setLoading(false);
+      return;
+    }
 
     let cancelled = false;
     void fetch('/api/platform/subscriptions', { cache: 'no-store' })
