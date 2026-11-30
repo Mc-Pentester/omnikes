@@ -94,8 +94,6 @@ async function main() {
           where: { organizationId: organization.id, name: definition.name, isGlobal: true, storeId: null },
           select: { id: true },
         });
-        if (existing) continue;
-
         const selectedPermissions = definition.permissionCodes === null
           ? catalog
           : definition.permissionCodes.map((code) => {
@@ -103,6 +101,19 @@ async function main() {
               if (!permission) throw new Error('RBAC initialization failed: missing permission ' + code + ' for role ' + definition.name);
               return permission;
             });
+
+        if (existing) {
+          // ADMIN is the organization superuser: add newly catalogued tenant
+          // permissions without removing existing/custom grants.
+          if (definition.name === 'ADMIN' && definition.permissionCodes === null) {
+            await tx.rolePermission.createMany({
+              data: selectedPermissions.map((permission) => ({ roleId: existing.id, permissionId: permission.id })),
+              skipDuplicates: true,
+            });
+          }
+          // Preserve all existing non-ADMIN role customizations.
+          continue;
+        }
 
         const role = await tx.role.create({
           data: {
