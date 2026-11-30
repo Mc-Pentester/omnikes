@@ -37,7 +37,7 @@ test.describe('Platform subscription administration', () => {
     ];
 
     await page.route('**/api/auth/me', async route => {
-      await route.fulfill({ json: { user: { id: 'platform-user', email: 'platform@example.test', name: 'Platform Operator', organizationId: 'platform-org', organizationName: 'Platform' } } });
+      await route.fulfill({ json: { user: { id: 'platform-user', email: 'platform@example.test', name: 'Platform Operator', organizationId: 'platform-org', organizationName: 'Platform', canManagePlatformSubscriptions: true } } });
     });
 
     await page.route('**/api/platform/subscriptions**', async route => {
