@@ -90,6 +90,52 @@ test.describe('Platform subscription administration', () => {
     expect(subscriptionApiRequests).toBe(0);
   });
 
+  test('hides the subscription navigation link from a tenant administrator', async ({ page }) => {
+    await page.unroute('**/api/auth/me');
+    await page.route('**/api/auth/me', async route => {
+      await route.fulfill({
+        json: {
+          user: {
+            id: 'tenant-admin',
+            email: 'admin@example.test',
+            name: 'Tenant Admin',
+            organizationId: 'tenant-org',
+            organizationName: 'Tenant',
+            canManagePlatformSubscriptions: false,
+            canManageStores: true,
+          },
+        },
+      });
+    });
+    await page.route('**/api/admin/organization', async route => {
+      await route.fulfill({
+        json: {
+          organization: {
+            id: 'tenant-org',
+            name: 'Tenant',
+            slug: 'tenant',
+            country: 'HT',
+            currency: 'HTG',
+            locale: 'fr-HT',
+            timezone: 'America/Port-au-Prince',
+            cloudEnabled: false,
+            onlineStoreEnabled: false,
+            taxEnabled: false,
+            taxRate: 0,
+            creditDefaultDueDays: 30,
+            taxConfigurationId: null,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        },
+      });
+    });
+
+    await page.goto('/administration/organization');
+    await expect(page.getByRole('heading', { name: 'Organisation & paramètres' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Abonnement', exact: true })).toHaveCount(0);
+  });
+
   test('selects each of the three plans and submits manual activation', async ({ page }) => {
     await page.goto('/administration/platform-subscriptions');
     await expect(page.getByRole('heading', { name: /entitlements & abonnements/i })).toBeVisible();
