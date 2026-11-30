@@ -107,6 +107,7 @@ describe('P0-Platform-RBAC - strict platform/tenant separation', () => {
     expect(tenantResponse.status).toBe(200);
     const tenantBody = await tenantResponse.json();
     expect(tenantBody.user.canManagePlatformSubscriptions).toBe(false);
+    expect(await platformRoleRepository.canManageSubscriptions(tenantAdminId)).toBe(false);
 
     const platformResponse = await AUTH_ME(
       new NextRequest('http://localhost/api/auth/me', {
