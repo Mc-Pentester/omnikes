@@ -62,6 +62,34 @@ test.describe('Platform subscription administration', () => {
     });
   });
 
+  test('denies a tenant administrator direct access to the subscriptions page', async ({ page }) => {
+    await page.unroute('**/api/auth/me');
+    await page.route('**/api/auth/me', async route => {
+      await route.fulfill({
+        json: {
+          user: {
+            id: 'tenant-admin',
+            email: 'admin@example.test',
+            name: 'Tenant Admin',
+            organizationId: 'tenant-org',
+            organizationName: 'Tenant',
+            canManagePlatformSubscriptions: false,
+          },
+        },
+      });
+    });
+
+    let subscriptionApiRequests = 0;
+    page.on('request', request => {
+      if (request.url().includes('/api/platform/subscriptions')) subscriptionApiRequests += 1;
+    });
+
+    await page.goto('/administration/platform-subscriptions');
+    await expect(page.getByRole('heading', { name: 'Accès refusé' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /entitlements & abonnements/i })).toHaveCount(0);
+    expect(subscriptionApiRequests).toBe(0);
+  });
+
   test('selects each of the three plans and submits manual activation', async ({ page }) => {
     await page.goto('/administration/platform-subscriptions');
     await expect(page.getByRole('heading', { name: /entitlements & abonnements/i })).toBeVisible();
