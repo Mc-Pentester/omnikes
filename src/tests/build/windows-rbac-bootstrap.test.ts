@@ -29,7 +29,7 @@ describe('Windows installer RBAC bootstrap', () => {
     expect(registration).toContain('provisionStandardOrganizationRoles(tx, organization.id)');
     expect(registration).toContain('roleId: adminRoleId');
     expect(standardRoles).toContain('rbacCatalog.standardRoles');
-    expect(standardRoles).toContain('never overwrite their permissions or description');
+    expect(standardRoles).toContain('Other existing organization roles may be customized; preserve them.');
     expect(lifecycle).toContain('$baseUrl/api/admin/roles');
     expect(lifecycle).toContain('FIRST ORGANIZATION STANDARD RBAC ROLES: PASS');
     expect(rbacCatalog.standardRoles.map((role) => role.name)).toEqual(expect.arrayContaining([
