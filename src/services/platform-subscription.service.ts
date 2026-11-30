@@ -49,7 +49,7 @@ export class PlatformSubscriptionService {
 
   async get(organizationId: string, actorUserId: string) {
     requirePlatformManage(
-      await platformRoleRepository.hasPermission(actorUserId, PLATFORM_SUBSCRIPTION_PERMISSION),
+      await platformRoleRepository.canManageSubscriptions(actorUserId),
     );
 
     const organization = await prisma.organization.findUnique({
@@ -83,7 +83,7 @@ export class PlatformSubscriptionService {
     input: AdminSubscriptionUpdateInput,
   ) {
     requirePlatformManage(
-      await platformRoleRepository.hasPermission(actorUserId, PLATFORM_SUBSCRIPTION_PERMISSION),
+      await platformRoleRepository.canManageSubscriptions(actorUserId),
     );
 
     const data = adminSubscriptionUpdateSchema.parse(input);
