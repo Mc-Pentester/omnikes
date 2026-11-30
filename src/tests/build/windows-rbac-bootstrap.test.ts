@@ -11,6 +11,7 @@ const registration = readFileSync(path.join(root, 'src', 'services', 'registrati
 const standardRoles = readFileSync(path.join(root, 'src', 'lib', 'rbac', 'standard-organization-roles.ts'), 'utf8');
 const usersPage = readFileSync(path.join(root, 'src', 'app', 'administration', 'users', 'page.tsx'), 'utf8');
 const lifecycle = readFileSync(path.join(root, 'scripts', 'test-windows-installer-lifecycle.ps1'), 'utf8');
+const adminPermissionMigration = readFileSync(path.join(root, 'prisma', 'migrations', '20261130150000_sync_admin_role_permissions', 'migration.sql'), 'utf8');
 const rbacCatalog = JSON.parse(readFileSync(path.join(root, 'config', 'rbac-catalog.json'), 'utf8')) as { permissionCodes: string[]; standardRoles: Array<{ name: string }> };
 
 describe('Windows installer RBAC bootstrap', () => {
@@ -37,6 +38,16 @@ describe('Windows installer RBAC bootstrap', () => {
       'ACCOUNTANT', 'SALES_MANAGER', 'CUSTOMER_SERVICE',
       'STORE_MANAGER', 'SELLER', 'AUDITOR',
     ]));
+  });
+
+  it('keeps existing ADMIN roles synchronized with every tenant permission', () => {
+    expect(standardRoles).toContain("definition.name === 'ADMIN' && definition.permissionCodes === null");
+    expect(standardRoles).toContain('skipDuplicates: true');
+    expect(initializer).toContain("definition.name === 'ADMIN' && definition.permissionCodes === null");
+    expect(initializer).toContain('selectedPermissions.map((permission) => ({ roleId: existing.id, permissionId: permission.id }))');
+    expect(adminPermissionMigration).toContain("r."name" = 'ADMIN'");
+    expect(adminPermissionMigration).toContain('CROSS JOIN "permissions"');
+    expect(adminPermissionMigration).toContain('ON CONFLICT ("roleId", "permissionId") DO NOTHING');
   });
 
   it('defaults new employee accounts to CASHIER instead of the privileged ADMIN role', () => {
