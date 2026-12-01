@@ -99,8 +99,8 @@ function serviceState() {
 
 function grantStandardUsersServiceStart() {
   // The installer runs elevated. Grant local standard users only SERVICE_START
-  // (RP) so the launcher can recover a stopped PostgreSQL service without
-  // running the whole POS as administrator. Existing service ACL entries stay intact.
+  // (RP) so standard users can start PostgreSQL independently when needed.
+  // Existing service ACL entries stay intact.
   const systemRoot = process.env.SystemRoot || 'C:\\Windows';
   const sc = path.join(systemRoot, 'System32', 'sc.exe');
   const descriptor = execFileSync(sc, ['sdshow', serviceName], {
@@ -339,7 +339,6 @@ fs.writeFileSync(appPortFile, String(appPort) + '\n');
 
 // The generated .env contains the local PostgreSQL credential. Restrict it
 // immediately; the dedicated service account receives read access later.
-const systemRoot = process.env.SystemRoot || 'C:\\Windows';
 const icacls = path.join(systemRoot, 'System32', 'icacls.exe');
 run(icacls, [
   envPath,
