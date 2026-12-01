@@ -7,6 +7,8 @@ import {
 } from '@omnikes/services/subscription-entitlement.service';
 import {
   isClockRollbackDetected,
+  readClockCheckpoint,
+  writeClockCheckpoint,
 } from '@omnikes/services/license-clock.service';
 
 const EXPECTED_ISSUER = 'https://licenses.omnikes.com';
@@ -54,23 +56,88 @@ export class CentralLicenseError extends Error {
 let publicKeyPromise: Promise<CryptoKey> | null = null;
 let clockMonitorStarted = false;
 
+function getLicenseStateDirectory(): string {
+  const directory = process.env.OMNIKES_LICENSE_STATE_DIR?.trim() ?? '';
+  if (!directory) throw new CentralLicenseError('LICENSE_CLOCK_STATE_NOT_CONFIGURED', 503);
+  return directory;
+}
+
+async function readDatabaseClockCheckpoint(organizationId?: string): Promise<number> {
+  const epoch = new Date(0);
+  const rows = organizationId
+    ? await prisma.$queryRaw<Array<{ observedAt: Date }>>`
+        SELECT GREATEST(
+          COALESCE("centralLicenseLastObservedAt", ${epoch}),
+          COALESCE("centralLicenseLastSyncAt", ${epoch})
+        ) AS "observedAt"
+          FROM public.organizations
+         WHERE "id" = ${organizationId}
+      `
+    : await prisma.$queryRaw<Array<{ observedAt: Date }>>`
+        SELECT GREATEST(
+          COALESCE(MAX("centralLicenseLastObservedAt"), ${epoch}),
+          COALESCE(MAX("centralLicenseLastSyncAt"), ${epoch})
+        ) AS "observedAt"
+          FROM public.organizations
+         WHERE "centralLicenseToken" IS NOT NULL
+      `;
+  const observedAt = rows[0]?.observedAt;
+  return observedAt instanceof Date ? observedAt.getTime() : 0;
+}
+
+async function advanceClockCheckpoint(
+  identity: InstallationIdentity,
+  observedAtMs: number,
+  organizationId?: string,
+): Promise<number> {
+  const stateDirectory = getLicenseStateDirectory();
+  const [fileCheckpoint, databaseCheckpoint] = await Promise.all([
+    readClockCheckpoint(stateDirectory, identity.installationId, identity.secret),
+    readDatabaseClockCheckpoint(organizationId),
+  ]);
+  const next = Math.max(observedAtMs, fileCheckpoint ?? 0, databaseCheckpoint);
+  const persisted = await writeClockCheckpoint(
+    stateDirectory,
+    identity.installationId,
+    identity.secret,
+    next,
+  );
+  const checkpointDate = new Date(persisted);
+  const epoch = new Date(0);
+
+  if (organizationId) {
+    await prisma.$executeRaw`
+      UPDATE public.organizations
+         SET "centralLicenseLastObservedAt" = GREATEST(
+           COALESCE("centralLicenseLastObservedAt", ${epoch}),
+           COALESCE("centralLicenseLastSyncAt", ${epoch}),
+           ${checkpointDate}
+         )
+       WHERE "id" = ${organizationId}
+    `;
+  } else {
+    await prisma.$executeRaw`
+      UPDATE public.organizations
+         SET "centralLicenseLastObservedAt" = GREATEST(
+           COALESCE("centralLicenseLastObservedAt", ${epoch}),
+           COALESCE("centralLicenseLastSyncAt", ${epoch}),
+           ${checkpointDate}
+         )
+       WHERE "centralLicenseToken" IS NOT NULL
+    `;
+  }
+
+  return persisted;
+}
+
 export function startCentralLicenseClockMonitor() {
   if (clockMonitorStarted) return;
   clockMonitorStarted = true;
 
   const advanceCheckpoint = async () => {
-    const now = new Date();
-    const epoch = new Date(0);
     try {
-      await prisma.$executeRaw`
-        UPDATE public.organizations
-           SET "centralLicenseLastObservedAt" = GREATEST(
-             COALESCE("centralLicenseLastObservedAt", COALESCE("centralLicenseLastSyncAt", ${epoch})),
-             COALESCE("centralLicenseLastSyncAt", ${epoch}),
-             ${now}
-           )
-         WHERE "centralLicenseToken" IS NOT NULL
-      `;
+      const identity = getInstallationIdentity();
+      await advanceClockCheckpoint(identity, Date.now());
     } catch (error) {
       if (process.env.NODE_ENV !== 'production') {
         console.warn('Central license clock checkpoint unavailable:', error);
@@ -82,7 +149,6 @@ export function startCentralLicenseClockMonitor() {
   const timer = setInterval(() => { void advanceCheckpoint(); }, 60_000);
   timer.unref?.();
 }
-
 function getInstallationIdentity(): InstallationIdentity {
   const installationId = process.env.OMNIKES_INSTALLATION_ID?.trim() ?? '';
   const fingerprint = process.env.OMNIKES_INSTALLATION_FINGERPRINT?.trim() ?? '';
@@ -239,20 +305,22 @@ async function persistVerifiedLicense(
   token: string,
   claims: LicenseClaims,
 ) {
+  const identity = getInstallationIdentity();
   const serverIssuedAt = new Date(claims.iat * 1000);
-  const localObservedAt = new Date(Date.now());
-  const epoch = new Date(0);
+  const clockHighWater = await advanceClockCheckpoint(
+    identity,
+    Math.max(Date.now(), serverIssuedAt.getTime()),
+    organizationId,
+  );
   await prisma.$executeRaw`
     UPDATE public.organizations
        SET "centralLicenseLastSyncAt" = GREATEST(
-             COALESCE("centralLicenseLastSyncAt", ${epoch}),
+             COALESCE("centralLicenseLastSyncAt", ${new Date(0)}),
              ${serverIssuedAt}
            ),
            "centralLicenseLastObservedAt" = GREATEST(
-             COALESCE("centralLicenseLastObservedAt", ${epoch}),
-             COALESCE("centralLicenseLastSyncAt", ${epoch}),
-             ${serverIssuedAt},
-             ${localObservedAt}
+             COALESCE("centralLicenseLastObservedAt", ${new Date(0)}),
+             ${new Date(clockHighWater)}
            )
      WHERE "id" = ${organizationId}
   `;
@@ -398,21 +466,12 @@ export async function getEffectiveSubscriptionSnapshot(
 
   try {
     const nowMs = Date.now();
-    const [clockState] = await prisma.$queryRaw<Array<{ observedAt: Date }>>`
-      UPDATE public.organizations
-         SET "centralLicenseLastObservedAt" = GREATEST(
-           COALESCE("centralLicenseLastObservedAt", COALESCE("centralLicenseLastSyncAt", ${new Date(0)})),
-           COALESCE("centralLicenseLastSyncAt", ${new Date(0)}),
-           ${new Date(nowMs)}
-         )
-       WHERE "id" = ${organization.id}
-         AND "centralLicenseToken" IS NOT NULL
-      RETURNING "centralLicenseLastObservedAt" AS "observedAt"
-    `;
-    const checkpointMs = clockState?.observedAt instanceof Date
-      ? clockState.observedAt.getTime()
-      : Number.NaN;
-    if (!Number.isFinite(checkpointMs) || isClockRollbackDetected(nowMs, checkpointMs)) {
+    const identity = getInstallationIdentity();
+    if (organization.centralLicenseInstallationId !== identity.installationId) {
+      throw new CentralLicenseError('INSTALLATION_ID_MISMATCH', 403);
+    }
+    const checkpointMs = await advanceClockCheckpoint(identity, nowMs, organization.id);
+    if (isClockRollbackDetected(nowMs, checkpointMs)) {
       return {
         subscriptionStatus: 'EXPIRED',
         subscriptionPlan: null,
@@ -420,10 +479,6 @@ export async function getEffectiveSubscriptionSnapshot(
       };
     }
 
-    const identity = getInstallationIdentity();
-    if (organization.centralLicenseInstallationId !== identity.installationId) {
-      throw new CentralLicenseError('INSTALLATION_ID_MISMATCH', 403);
-    }
     const claims = await verifyLicenseToken(
       organization.centralLicenseToken,
       organization.id,
