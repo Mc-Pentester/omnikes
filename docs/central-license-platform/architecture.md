@@ -72,7 +72,7 @@ Central sync is disabled when the Windows package has no configured API URL/publ
 - POST /v1/installations/{installationId}/revoke: operator-only revocation.
 - POST /v1/activation-codes: operator-only one-time activation-code issuance.
 
-All operator endpoints require a cryptographically verified Cloudflare Access JWT (RS256, issuer, audience, time claims and signature), followed by the configured email allowlist. The audit actor is derived from the verified JWT. The Access application must require MFA; `workers_dev` is disabled. Tenant administrator permissions are not sufficient. The current implementation provides operator APIs, not a finished graphical operator portal.
+All operator endpoints and the graphical portal at `/operator/` require a cryptographically verified Cloudflare Access JWT (RS256, issuer, audience, time claims and signature), followed by the configured email allowlist. The audit actor is derived from the verified JWT. The portal supports organization creation, subscription issuance/status changes, activation-code issuance, installation listing/revocation, dashboard counters and audit events. The Access application must require MFA; `workers_dev` is disabled. Tenant administrator permissions are not sufficient.
 
 ## First-customer deployment gates
 
@@ -92,8 +92,8 @@ Free hosting can be used for an initial cohort, but it is not an availability gu
 
 ## Rollout sequence
 
-1. **Code complete in PR:** central schema/migrations, Worker activation/heartbeat and operator APIs, signed-license verification/offline enforcement, and Windows service isolation.
-2. **Next code work:** add abuse monitoring, clock-rollback resistance, and broader client security regression tests. Public activation/heartbeat endpoints now have approximate per-location Cloudflare rate limits that fail closed when unavailable. The operator API verifies Cloudflare Access JWTs; subscription creation enforces seven-day trials and perpetual LEGACY rules.
-3. **Portal work:** build a graphical operator portal on top of the operator APIs; current code exposes APIs only.
+1. **Code implemented in PR:** central schema/migrations, Worker activation/heartbeat APIs, Cloudflare Access JWT protection, approximate per-location rate limits, signed-license verification/offline enforcement, HMAC-protected clock checkpoint, Windows service isolation, and the graphical operator portal.
+2. **Next code work:** broaden client security regression coverage for tampered tokens, wrong organization/installation bindings, invalid signatures, revocation, network outages and offline-expiry transitions; add abuse monitoring and operational alerting.
+3. **Deployment still required:** create/configure the Supabase project, deploy migrations and Worker, set production Ed25519 keys and secrets, bind the custom domain, configure Cloudflare Access/MFA and provision the operator identity. The portal is code-complete but not live until these steps are done.
 4. **Deployment work:** create the isolated Supabase project, configure Cloudflare Access/MFA and Worker secrets, publish the API on a stable HTTPS domain, and generate production signing keys.
 5. Run the full Windows installer lifecycle workflow, deploy to a closed pilot, verify backup/restore and monitoring, then onboard paying customers gradually.
