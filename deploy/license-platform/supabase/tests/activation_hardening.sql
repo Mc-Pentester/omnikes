@@ -117,18 +117,38 @@ begin
    where id = v_subscription;
 
   v_heartbeat := public.license_get_heartbeat(v_installation_key, v_secret_hash);
-  if not coalesce((v_heartbeat->>'blocked')::boolean, false)
-     or v_heartbeat->>'reason' is distinct from 'SUBSCRIPTION_NOT_ACTIVE' then
-    raise exception 'SUSPENDED_SUBSCRIPTION_NOT_BLOCKED';
+  if coalesce((v_heartbeat->>'blocked')::boolean, true)
+     or v_heartbeat->>'subscriptionStatus' is distinct from 'SUSPENDED' then
+    raise exception 'SUSPENDED_SUBSCRIPTION_NOT_DOWNGRADED_TO_READ_EXPORT';
   end if;
 
   select count(*) into v_event_count
     from public.license_events
    where organization_id = v_org
-     and event_type = 'INSTALLATION_BLOCKED'
-     and metadata->>'reason' = 'SUBSCRIPTION_NOT_ACTIVE';
+     and event_type = 'LICENSE_REFRESHED'
+     and metadata->>'subscriptionStatus' = 'SUSPENDED'
+     and metadata->>'mode' = 'READ_EXPORT';
   if v_event_count <> 1 then
-    raise exception 'BLOCKED_HEARTBEAT_AUDIT_EVENT_NOT_PERSISTED';
+    raise exception 'SUSPENDED_HEARTBEAT_AUDIT_EVENT_NOT_PERSISTED';
+  end if;
+
+  update public.license_subscriptions
+     set status = 'ACTIVE', expires_at = now() - interval '1 second'
+   where id = v_subscription;
+
+  v_heartbeat := public.license_get_heartbeat(v_installation_key, v_secret_hash);
+  if v_heartbeat->>'subscriptionStatus' is distinct from 'EXPIRED' then
+    raise exception 'EXPIRED_SUBSCRIPTION_NOT_MARKED_EXPIRED';
+  end if;
+
+  select count(*) into v_event_count
+    from public.license_events
+   where organization_id = v_org
+     and event_type = 'LICENSE_REFRESHED'
+     and metadata->>'subscriptionStatus' = 'EXPIRED'
+     and metadata->>'mode' = 'READ_EXPORT';
+  if v_event_count <> 1 then
+    raise exception 'EXPIRED_HEARTBEAT_READ_EXPORT_AUDIT_NOT_PERSISTED';
   end if;
 end;
 $$;
