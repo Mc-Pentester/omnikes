@@ -129,6 +129,13 @@ internal sealed class OmniKesApplicationService : ServiceBase
             child.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) WriteLog("ERROR " + e.Data); };
             if (!child.Start()) throw new InvalidOperationException("Node.js application process could not be started.");
             server = child;
+            if (stopping)
+            {
+                try { child.Kill(); } catch { }
+                child.Dispose();
+                server = null;
+                return;
+            }
             child.BeginOutputReadLine();
             child.BeginErrorReadLine();
             WriteLog("Node.js application process started (PID " + child.Id + ") on 127.0.0.1:" + appPort + ".");
