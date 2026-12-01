@@ -1,23 +1,34 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useAuth } from '@omnikes/contexts/AuthContext';
+
+const HEARTBEAT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export function LicenseSyncTrigger() {
   const { user, loading } = useAuth();
-  const attemptedForOrganization = useRef<string | null>(null);
+  const organizationId = user?.organizationId;
 
   useEffect(() => {
-    if (loading || !user || attemptedForOrganization.current === user.organizationId) return;
-    attemptedForOrganization.current = user.organizationId;
+    if (loading || !organizationId) return;
 
-    // Central sync is deliberately best-effort. The local POS and checkout
-    // remain available when the licensing service or Internet is unavailable.
-    void fetch('/api/license/sync', {
-      method: 'POST',
-      cache: 'no-store',
-    }).catch(() => undefined);
-  }, [loading, user]);
+    let active = true;
+    const sync = () => {
+      if (!active) return;
+      // Best-effort only: a central outage never blocks local checkout.
+      void fetch('/api/license/sync', {
+        method: 'POST',
+        cache: 'no-store',
+      }).catch(() => undefined);
+    };
+
+    sync();
+    const interval = window.setInterval(sync, HEARTBEAT_INTERVAL_MS);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [loading, organizationId]);
 
   return null;
 }
