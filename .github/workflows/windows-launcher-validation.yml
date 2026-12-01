@@ -55,18 +55,12 @@ jobs:
       - name: Verify launcher is independent of inherited PATH and does not block hidden startup
         shell: powershell
         run: |
-          $cmd = Get-Content installer\OmniKesLauncher.cmd -Raw
           $cs = Get-Content installer\OmniKesLauncher.cs -Raw
           $iss = Get-Content installer\OmniKes.iss -Raw
           $lifecycle = Get-Content scripts\test-windows-installer-lifecycle.ps1 -Raw
-          if ($cmd -match '(?im)^\s*pause\s*$') { throw "Hidden launcher still contains an interactive PAUSE." }
-          foreach ($tool in @("netstat.exe", "findstr.exe", "timeout.exe", "WindowsPowerShell\v1.0\powershell.exe")) {
-            if (-not $cmd.Contains("%SystemRoot%\System32\$tool")) { throw "Launcher does not use the absolute system path for $tool." }
-          }
-          foreach ($key in @('["PATH"]', '["NODE_OPTIONS"]', '["DATABASE_URL"]', '["PORT"]', '["HOSTNAME"]')) {
-            if (-not $cs.Contains($key)) { throw "Native launcher does not isolate inherited environment variable $key." }
-          }
-          if (-not $cmd.Contains('ensure-postgres-service.ps1')) { throw "Launcher does not invoke the language-independent PostgreSQL recovery helper." }
+          if (-not $cs.Contains('ServiceController') -or -not $cs.Contains('OmniKesApplication')) { throw "Native launcher does not start the dedicated Windows application service." }
+          if ($cs.Contains('ProtectedData.Unprotect') -or $cs.Contains('OMNIKES_INSTALLATION_SECRET')) { throw "Native launcher must never read or transmit the installation secret." }
+          if (-not $lifecycle.Contains("Start-Service -Name 'OmniKesApplication'")) { throw "Windows lifecycle tests do not exercise the dedicated application service." }
           if ($cs.Contains('ProtectedData.Unprotect') -or $cs.Contains('OMNIKES_INSTALLATION_SECRET')) { throw "Native launcher must never read or transmit the installation secret." }
           if (-not $cs.Contains('ServiceController') -or -not $cs.Contains('OmniKesApplication')) { throw "Native launcher does not start the dedicated Windows application service." }
           $serviceHost = Get-Content installer\OmniKesService.cs -Raw
@@ -89,9 +83,13 @@ jobs:
           if (-not $identity.Contains('icacls.exe')) { throw "Installer does not restrict access to the protected installation identity." }
           if ($identity.Contains('S-1-5-32-545')) { throw "Standard Windows users must not receive ACL access to the installation identity." }
           if (-not $iss.Contains('ensure-license-identity.ps1')) { throw "Installer does not provision the protected installation identity." }
+          if (-not $iss.Contains('ensure-application-service.ps1')) { throw "Installer does not provision the dedicated application service." }
           $packageScript = Get-Content scripts\package-windows.ps1 -Raw
           if (-not $packageScript.Contains('OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI')) { throw "Windows packaging does not accept the central license public key." }
           if (-not $packageScript.Contains('license-platform-config.json')) { throw "Windows packaging does not create the central license config file." }
+          if (-not $packageScript.Contains('OmniKesService.cs')) { throw "Windows packaging does not compile the dedicated application service." }
+          if ($packageScript.Contains('Copy-Item "installer\\OmniKesService.cs"')) { throw "Windows packaging must not distribute the service C# source." }
+          if ($packageScript.Contains('Copy-Item "installer\\OmniKesLauncher.cmd"')) { throw "Windows packaging must not ship the legacy per-user server launcher." }
           $runtimeScript = Get-Content installer\install-runtime.cjs -Raw
           if (-not $runtimeScript.Contains('license-platform-config.json')) { throw "Windows runtime installer does not load the central license config." }
           if (-not $runtimeScript.Contains('OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI')) { throw "Windows runtime installer does not configure the central license public key." }
