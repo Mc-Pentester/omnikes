@@ -22,7 +22,6 @@ describe('Windows Launcher Verification', () => {
 
   it('should provide the native omnikes.exe launcher source', () => {
     const source = readFileSync(path.join(installerPath, 'OmniKesLauncher.cs'), 'utf8');
-    expect(source).toContain('ProcessWindowStyle.Hidden');
     expect(source).toContain('omnikes-logo.jpeg');
     expect(source).toContain('new Bitmap(sourceLogo)');
     expect(source).toContain('mark.Image == null');
@@ -40,9 +39,22 @@ describe('Windows Launcher Verification', () => {
     expect(source).toContain('browser.CoreWebView2.Navigate(appUrl)');
     expect(source).toContain('AreDevToolsEnabled = false');
     expect(source).toContain('WebView2');
-    expect(source).toContain('Path.GetFullPath(Path.Combine(launcherDirectory, ".."))');
-    expect(source).toContain('Path.GetFullPath(Path.Combine(launcherDirectory, "OmniKesLauncher.cmd"))');
-    expect(source).not.toContain('Path.Combine(launcherDirectory, "installer"');
+    expect(source).toContain('new ServiceController("OmniKesApplication")');
+    expect(source).toContain('StartApplicationService');
+    expect(source).not.toContain('ProtectedData.Unprotect');
+    const serviceHost = readFileSync(path.join(installerPath, 'OmniKesService.cs'), 'utf8');
+    expect(serviceHost).toContain('ProtectedData.Unprotect');
+    expect(serviceHost).toContain('OMNIKES_INSTALLATION_SECRET');
+    expect(serviceHost).toContain('DataProtectionScope.LocalMachine');
+    const serviceProvisioning = readFileSync(path.join(installerPath, 'ensure-application-service.ps1'), 'utf8');
+    expect(serviceProvisioning).toContain('NT SERVICE\\OmniKesApplication');
+    expect(serviceProvisioning).toContain('RPWP');
+    expect(serviceProvisioning).toContain('installation-identity.dpapi');
+    expect(serviceProvisioning).toContain("app\\.env");
+    expect(packaging).toContain('OmniKesService.cs');
+    expect(packaging).toContain('/reference:System.ServiceProcess.dll');
+    expect(packaging).not.toContain('Copy-Item "installer\\OmniKesService.cs"');
+    expect(packaging).not.toContain('Copy-Item "installer\\OmniKesLauncher.cmd"');
     const packaging = readFileSync(path.join(root, 'scripts', 'package-windows.ps1'), 'utf8');
     expect(packaging).toContain('target:winexe');
     expect(packaging).toContain('omnikes.exe');
@@ -65,6 +77,18 @@ describe('Windows Launcher Verification', () => {
     expect(packaging).toContain('$nodeVersion = "22.22.2"');
     expect(packaging).toContain('node-v$nodeVersion-win-x64');
     expect(packaging).toContain('$packagedNodeVersion -ne "v$nodeVersion"');
+  });
+
+  it('should package the application as a protected Windows service', () => {
+    const installer = readFileSync(issPath, 'utf8');
+    const serviceHost = readFileSync(path.join(installerPath, 'OmniKesService.cs'), 'utf8');
+    const provisioning = readFileSync(path.join(installerPath, 'ensure-application-service.ps1'), 'utf8');
+    expect(installer).toContain('ensure-application-service.ps1');
+    expect(serviceHost).toContain('ServiceBase.Run');
+    expect(serviceHost).toContain('DataProtectionScope.LocalMachine');
+    expect(provisioning).toContain('NT SERVICE\\OmniKesApplication');
+    expect(provisioning).toContain('RPWP');
+    expect(provisioning).toContain('installation-identity.dpapi');
   });
 
   it('should have OmniKesLauncher.cmd as the hidden internal startup helper', () => {
