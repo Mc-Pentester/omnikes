@@ -46,6 +46,14 @@ describe('Windows Launcher Verification', () => {
     expect(serviceHost).toContain('ProtectedData.Unprotect');
     expect(serviceHost).toContain('OMNIKES_INSTALLATION_SECRET');
     expect(serviceHost).toContain('DataProtectionScope.LocalMachine');
+    expect(serviceHost).toContain('env.Remove("HOSTNAME")');
+    expect(serviceHost).not.toContain('env["HOSTNAME"] = "127.0.0.1"');
+    expect(serviceHost).toContain('env["TEMP"] = env["OMNIKES_TEMP_DIR"]');
+    expect(serviceHost).toContain('env["TMP"] = env["OMNIKES_TEMP_DIR"]');
+    const runtimeInstaller = readFileSync(path.join(installerPath, 'install-runtime.cjs'), 'utf8');
+    expect(runtimeInstaller).toContain("const icacls = path.join(systemRoot, 'System32', 'icacls.exe')");
+    expect(runtimeInstaller).toContain("'/inheritance:r'");
+    expect(runtimeInstaller).toContain("'*S-1-5-32-544:(R)'");
     const serviceProvisioning = readFileSync(path.join(installerPath, 'ensure-application-service.ps1'), 'utf8');
     const packaging = readFileSync(path.join(root, 'scripts', 'package-windows.ps1'), 'utf8');
     expect(serviceProvisioning).toContain('NT SERVICE\\OmniKesApplication');
