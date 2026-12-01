@@ -266,12 +266,7 @@ begin
 end;
 $$;
 
-revoke all on function public.license_activate_installation(text,text,text,text) from public, anon, authenticated, service_role;
-revoke all on function public.license_get_heartbeat(text) from public, anon, authenticated, service_role;
 revoke all on function public.license_activate_installation(text,text,text,text,text) from public, anon, authenticated;
 revoke all on function public.license_get_heartbeat(text,text) from public, anon, authenticated;
 grant execute on function public.license_activate_installation(text,text,text,text,text) to service_role;
 grant execute on function public.license_get_heartbeat(text,text) to service_role;
-
-drop function public.license_activate_installation(text,text,text,text);
-drop function public.license_get_heartbeat(text);
