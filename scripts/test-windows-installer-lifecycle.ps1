@@ -306,11 +306,20 @@ try {
   Assert ([int]$storePersisted -eq 1) 'First store API returned a store that was not persisted for the newly created organization.'
   Write-Host 'FIRST ADMIN + FIRST STORE API + DATABASE PERSISTENCE: PASS'
 
-  # Put a durable marker in the local database, then reinstall over the same directory.
+  # Put durable markers in PostgreSQL and in the legacy backup folder, then
+  # verify the service migration copies backups without deleting the originals.
   [void](Invoke-Psql "CREATE TABLE IF NOT EXISTS installer_upgrade_probe (probe_key text PRIMARY KEY, probe_value text NOT NULL); INSERT INTO installer_upgrade_probe VALUES ('preservation', 'must-survive-upgrade') ON CONFLICT (probe_key) DO UPDATE SET probe_value = EXCLUDED.probe_value;")
+  $legacyBackupDir = Join-Path $installDir 'app\\.omnikes\\backups'
+  New-Item -ItemType Directory -Path $legacyBackupDir -Force | Out-Null
+  $legacyBackupFile = Join-Path $legacyBackupDir 'legacy-backup-preservation-probe.txt'
+  Set-Content -LiteralPath $legacyBackupFile -Value 'legacy-backup-must-survive-service-migration' -Encoding UTF8
   Stop-OmniKesServer
   Install-OmniKes
   $backupDir = Join-Path $programDataRoot 'backups'
+  $migratedLegacyBackup = Join-Path $backupDir 'legacy-backup-preservation-probe.txt'
+  Assert (Test-Path -LiteralPath $migratedLegacyBackup) 'Service migration did not copy the pre-existing local backup into ProgramData.'
+  Assert ((Get-Content -LiteralPath $migratedLegacyBackup -Raw).Trim() -eq 'legacy-backup-must-survive-service-migration') 'Migrated local backup content changed.'
+  Assert (Test-Path -LiteralPath $legacyBackupFile) 'Service migration deleted the original local backup instead of preserving it.'
   $preMigrationBackups = @(Get-ChildItem -LiteralPath $backupDir -Filter 'omnikes-pre-migration-*.dump' -File -ErrorAction SilentlyContinue)
   Assert ($preMigrationBackups.Count -ge 1) 'In-place Windows upgrade did not create a pre-migration PostgreSQL backup.'
   $latestBackup = $preMigrationBackups | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
