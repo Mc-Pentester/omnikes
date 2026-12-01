@@ -36,7 +36,7 @@ begin
   select id into v_subscription_id
     from public.license_subscriptions
    where organization_id = p_organization_id
-     and status in ('ACTIVE','TRIAL','FREE')
+     and status in ('ACTIVE','TRIAL','FREE','LEGACY')
      and starts_at <= now()
      and (expires_at is null or expires_at > now())
    order by created_at desc, id desc
