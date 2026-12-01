@@ -264,6 +264,44 @@ test("operator API rejects a token with an invalid RSA signature", async () => {
   }
 });
 
+test("operator portal is served only after verified Access authentication", async () => {
+  const response = await worker.fetch(
+    new Request("https://licenses.example.test/operator/"),
+    env,
+  );
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "OPERATOR_ACCESS_DENIED" });
+});
+
+test("operator portal returns a no-store HTML page with a nonce-based CSP", async () => {
+  const token = await createAccessToken({ email: "operator@example.test" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).endsWith("/cdn-cgi/access/certs")) return certsResponse();
+    throw new Error("The portal page must not call Supabase before the operator opens a section.");
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://licenses.example.test/operator/", { headers: accessHeaders(token) }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") || "", /text\/html/);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("x-frame-options"), "DENY");
+    const policy = response.headers.get("content-security-policy") || "";
+    const html = await response.text();
+    const nonce = policy.match(/script-src 'nonce-([a-f0-9]+)'/)?.[1];
+    assert.ok(nonce, "CSP must require a per-response script nonce");
+    assert.match(html, new RegExp('<script nonce="' + nonce + '">'));
+    assert.match(html, /Portail opérateur/);
+    assert.match(html, /operator@example\\.test/);
+    assert.doesNotMatch(html, /<script[^>]+src=/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("operator dashboard uses the verified Access JWT email for audit context", async () => {
   const token = await createAccessToken({ email: "Operator@Example.Test" });
   const originalFetch = globalThis.fetch;
