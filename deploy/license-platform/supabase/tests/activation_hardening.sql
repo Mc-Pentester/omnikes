@@ -10,6 +10,7 @@ declare
   v_second_code_hash text;
   v_fingerprint text;
   v_second_fingerprint text;
+  v_secret_hash text;
   v_first jsonb;
   v_retry jsonb;
   v_heartbeat jsonb;
@@ -30,6 +31,7 @@ begin
   v_second_code_hash := encode(digest('ci-activation-code-two', 'sha256'), 'hex');
   v_fingerprint := encode(digest('ci-installation-fingerprint-one', 'sha256'), 'hex');
   v_second_fingerprint := encode(digest('ci-installation-fingerprint-two', 'sha256'), 'hex');
+  v_secret_hash := encode(digest('ci-installation-secret-one', 'sha256'), 'hex');
 
   insert into public.license_activation_codes (
     code_hash, organization_id, expires_at, created_by_operator
@@ -38,7 +40,7 @@ begin
     (v_second_code_hash, v_org, now() + interval '1 day', 'ci-test');
 
   v_first := public.license_activate_installation(
-    v_code_hash, v_installation_key, v_fingerprint, 'ci-test'
+    v_code_hash, v_installation_key, v_fingerprint, v_secret_hash, 'ci-test'
   );
   v_retry := public.license_activate_installation(
     v_code_hash, v_installation_key, v_fingerprint, 'ci-test'
@@ -60,7 +62,8 @@ begin
   v_error := null;
   begin
     perform public.license_activate_installation(
-      v_code_hash, 'test-installation-00000002', v_second_fingerprint, 'ci-test'
+      v_code_hash, 'test-installation-00000002', v_second_fingerprint,
+      encode(digest('ci-installation-secret-two', 'sha256'), 'hex'), 'ci-test'
     );
   exception when others then
     v_error := sqlerrm;
@@ -72,7 +75,8 @@ begin
   v_error := null;
   begin
     perform public.license_activate_installation(
-      v_second_code_hash, 'test-installation-00000003', v_second_fingerprint, 'ci-test'
+      v_second_code_hash, 'test-installation-00000003', v_second_fingerprint,
+      encode(digest('ci-installation-secret-two', 'sha256'), 'hex'), 'ci-test'
     );
   exception when others then
     v_error := sqlerrm;
@@ -81,7 +85,7 @@ begin
     raise exception 'INSTALLATION_QUOTA_NOT_ENFORCED: %', coalesce(v_error, 'no error');
   end if;
 
-  v_heartbeat := public.license_get_heartbeat(v_installation_key);
+  v_heartbeat := public.license_get_heartbeat(v_installation_key, v_secret_hash);
   if coalesce((v_heartbeat->>'blocked')::boolean, true) then
     raise exception 'ACTIVE_HEARTBEAT_UNEXPECTEDLY_BLOCKED';
   end if;
