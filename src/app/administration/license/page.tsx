@@ -48,13 +48,13 @@ export default function AdministrationLicensePage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
+  const fetchStatus = useCallback(async () => {
     try {
       const response = await fetch('/api/license/status', { cache: 'no-store' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Impossible de consulter la licence.');
       setStatus(data as LicenseStatus);
+      setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de consulter la licence.');
     } finally {
@@ -62,11 +62,15 @@ export default function AdministrationLicensePage() {
     }
   }, []);
 
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
+    await fetchStatus();
+  }, [fetchStatus]);
+
   useEffect(() => {
-    if (authLoading) return;
-    if (user) void loadStatus();
-    else setLoading(false);
-  }, [authLoading, user, loadStatus]);
+    if (authLoading || !user) return;
+    void fetchStatus();
+  }, [authLoading, user, fetchStatus]);
 
   const activate = async (event: FormEvent) => {
     event.preventDefault();
@@ -94,10 +98,11 @@ export default function AdministrationLicensePage() {
     }
   };
 
-  if (authLoading || loading) {
+  if (authLoading) {
     return <main className="p-8">Chargement de la licence…</main>;
   }
   if (!user) return null;
+  if (loading) return <main className="p-8">Chargement de la licence…</main>;
 
   const planLabel = status?.plan
     ? PLAN_LABELS[status.plan] || status.plan

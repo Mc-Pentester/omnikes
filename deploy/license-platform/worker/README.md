@@ -2,14 +2,27 @@
 
 This Worker is a separate service. It is not part of the POS runtime and must not be deployed as part of a customer's local installation.
 
-## Current endpoints
+## API endpoints
 
+Public machine endpoints:
 - `GET /health`: liveness response only; it does not prove database connectivity.
-- `POST /v1/activations`: redeem a one-time activation code, register an installation using the atomic database function, and return an Ed25519-signed license.
-- `POST /v1/installations/{installationId}/heartbeat`: refresh the signed license if the installation and subscription remain active.
-- `POST /operator/activation-codes`: issue a one-time code for an existing central organization. Requires the operator bearer token.
+- `POST /v1/activations`: redeem a one-time activation code and return an Ed25519-signed license.
+- `POST /v1/installations/{installationId}/heartbeat`: refresh the signed license using the per-installation secret.
 
-The operator code endpoint currently assumes the organization and subscription have already been provisioned directly in the central Supabase database by an authorized operator. A full operator dashboard, organization/subscription provisioning endpoints, installation listing and revocation UI are not implemented yet.
+Operator endpoints (all protected by Cloudflare Access and an email allowlist):
+- `GET /operator/dashboard`: organization, subscription, installation and recent-event totals.
+- `GET /operator/organizations`: organizations, subscription summaries and active installation counts.
+- `POST /operator/organizations`: create an organization.
+- `POST /operator/organizations/{id}/subscriptions`: provision a subscription/trial with plan, dates, interval, quota and optional override.
+- `PATCH /operator/subscriptions/{id}`: change subscription status (activate, suspend, expire or cancel).
+- `GET /operator/organizations/{id}/installations`: list machine installations and last-seen/version/status.
+- `POST /operator/installations/{id}/revoke`: revoke one installation.
+- `POST /operator/activation-codes`: issue a one-time activation code; it is returned once.
+- `GET /operator/events?limit=100`: recent audit events (maximum 250).
+
+### Operator authentication
+
+The Worker trusts the `cf-access-authenticated-user-email` identity header only behind a Cloudflare Access protected custom domain. Configure an Access application and policy requiring MFA, then set `PLATFORM_OPERATOR_EMAILS` to a comma-separated allowlist of operator email addresses. The Worker has `workers_dev = false` so the unprotected workers.dev hostname is not exposed. Do not add a public bypass route. The service-role key and signing key remain Worker secrets; they are never returned to the browser. Operator identity is derived from the Access header, never accepted from request bodies.
 
 ## Provision a dedicated Supabase project
 
@@ -22,6 +35,7 @@ The operator code endpoint currently assumes the organization and subscription h
    - `supabase/migrations/20261201004000_atomic_activation_code_issuance.sql`
    - `supabase/migrations/20261201005000_preserve_read_export_after_expiry.sql`
    - `supabase/migrations/20261201006000_enforce_subscription_plan_status_pairs.sql`
+   - `supabase/migrations/20261201007000_operator_provisioning_api.sql`
 3. Keep the project URL and service-role key private. Never put the service-role key in the website or Windows client.
 4. Configure database backups/exports and test a restore before onboarding paying customers.
 
@@ -87,14 +101,14 @@ From this directory:
 npm install
 npx wrangler secret put SUPABASE_URL
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-npx wrangler secret put PLATFORM_OPERATOR_TOKEN
+npx wrangler secret put PLATFORM_OPERATOR_EMAILS
 npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8
 npm run deploy
 ```
 
 Set `ALLOWED_ORIGIN` in `wrangler.toml` to the exact trusted browser origin before deployment. For a custom domain, add a Worker route/custom domain in Cloudflare and update the license issuer in `src/index.ts` to that stable HTTPS origin before issuing production licenses.
 
-The audit actor is taken from the server-side `PLATFORM_OPERATOR_ID` variable (default: `platform-operator`); it is not accepted from the request body. The operator token must be long, random, stored in a password manager and rotated if exposed. This initial shared bearer-token mechanism is a temporary bootstrap control, not a substitute for the final operator identity/role system with MFA.
+The audit actor is the verified Cloudflare Access email identity. Protect the custom domain with an Access policy requiring MFA and restrict it to the configured operator allowlist.
 
 ## API examples
 
@@ -139,7 +153,7 @@ The activation code is returned once. Only its SHA-256 hash is stored centrally.
 - The activation, heartbeat and activation-code issuance operations run in PostgreSQL functions to keep checks, state changes and audit records transactional.
 - The hardening migration serializes new registrations per organization, permits safe retries of the same redeemed activation code by the same installation, rejects reuse by another installation, and records blocked heartbeat outcomes without rolling back their audit events.
 - Heartbeats require a random per-installation secret. Only its SHA-256 hash is stored centrally; the secret must be persisted securely by the Windows client and must never be sent in a URL.
-- The current Worker does not yet include request-rate limiting, robust operator account/MFA authentication, full customer/subscription provisioning, operator revoke/list endpoints, alerting or automated backup verification.
+- The Worker includes organization/subscription provisioning, installation listing/revocation and audit APIs. Cloudflare Access MFA is a deployment prerequisite, not enabled automatically by the code. Request-rate limiting, alerting, operator role separation and automated backup verification remain rollout tasks.
 - The Windows POS application does not yet verify these signatures or enforce the seven-day offline allowance. Do not treat an API response as effective license enforcement until that client work and tests are complete.
 - A heartbeat outage must never block checkout. Local license verification and offline policy must be implemented and tested before production activation is enabled.
 - The Worker now signs the same capability codes and plan levels as `src/services/subscription-entitlement.service.ts`: Essentiel (149), Professionnel (249), Entreprise (299), perpetual/time-limited FREE, and grandfathered LEGACY. Expired, cancelled, suspended or unprovisioned subscriptions receive only `data.read` and `data.export`; unknown active plan codes fail closed.

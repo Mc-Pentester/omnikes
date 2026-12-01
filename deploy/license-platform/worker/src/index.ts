@@ -3,12 +3,12 @@ import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlem
 export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
-  PLATFORM_OPERATOR_TOKEN: string;
-  PLATFORM_OPERATOR_ID?: string;
+  PLATFORM_OPERATOR_EMAILS: string;
   LICENSE_ED25519_PRIVATE_KEY_PKCS8: string;
   ALLOWED_ORIGIN?: string;
 }
 
+type JsonObject = Record<string, unknown>;
 type LicenseRecord = {
   blocked?: boolean;
   reason?: string;
@@ -21,6 +21,8 @@ type LicenseRecord = {
   maxInstallations: number;
 };
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 const json = (data: unknown, status = 200, origin = "*") =>
   new Response(JSON.stringify(data), {
     status,
@@ -28,11 +30,20 @@ const json = (data: unknown, status = 200, origin = "*") =>
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       "access-control-allow-origin": origin,
-      "access-control-allow-methods": "GET,POST,OPTIONS",
+      "access-control-allow-methods": "GET,POST,PATCH,OPTIONS",
       "access-control-allow-headers": "content-type,authorization",
-      "vary": "Origin",
+      vary: "Origin",
     },
   });
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function readObject(request: Request): Promise<JsonObject | null> {
+  const value: unknown = await request.json().catch(() => null);
+  return isObject(value) ? value : null;
+}
 
 const b64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
@@ -68,9 +79,7 @@ async function signLicense(env: Env, record: LicenseRecord) {
   const expiresAt = readExportOnly
     ? now + 10 * 365 * 86400
     : Math.min(subscriptionEnd, now + 30 * 86400);
-  const offlineUntil = readExportOnly
-    ? expiresAt
-    : Math.min(expiresAt, now + 7 * 86400);
+  const offlineUntil = readExportOnly ? expiresAt : Math.min(expiresAt, now + 7 * 86400);
   const claims = {
     iss: "https://licenses.omnikes.com",
     aud: "omnikes-desktop",
@@ -101,7 +110,7 @@ async function signLicense(env: Env, record: LicenseRecord) {
   return { token: payload + "." + b64url(new Uint8Array(signature)), claims };
 }
 
-async function supabaseRpc(env: Env, fn: string, body: unknown) {
+async function supabaseRpc<T>(env: Env, fn: string, body: JsonObject): Promise<T> {
   const response = await fetch(
     env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/" + fn,
     {
@@ -114,19 +123,41 @@ async function supabaseRpc(env: Env, fn: string, body: unknown) {
       body: JSON.stringify(body),
     },
   );
-  const payload = await response.json().catch(() => null) as any;
+  const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = typeof payload?.message === "string" ? payload.message : "DATABASE_REQUEST_FAILED";
+    const message = isObject(payload) && typeof payload.message === "string"
+      ? payload.message
+      : "DATABASE_REQUEST_FAILED";
     throw new Error(message);
   }
-  return payload as LicenseRecord;
+  return payload as T;
 }
 
-function safeEqual(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+function operatorEmail(request: Request, env: Env): string | null {
+  // This identity header is trusted only because the Worker route is protected
+  // by Cloudflare Access. workers.dev is disabled in wrangler.toml.
+  const email = request.headers.get("cf-access-authenticated-user-email")?.trim().toLowerCase();
+  const allowed = env.PLATFORM_OPERATOR_EMAILS.split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  return email && allowed.includes(email) ? email : null;
+}
+
+function parseUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+function knownError(message: string): string | null {
+  const codes = [
+    "ACTIVATION_CODE_INVALID", "SUBSCRIPTION_NOT_ACTIVE", "INSTALLATION_LIMIT_REACHED",
+    "INSTALLATION_NOT_ACTIVE", "INSTALLATION_ID_CONFLICT", "INSTALLATION_SECRET_CONFLICT",
+    "ACTIVATION_CODE_ALREADY_REDEEMED", "INSTALLATION_NOT_FOUND", "INSTALLATION_AUTH_FAILED",
+    "ORGANIZATION_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND", "INVALID_CODE_REQUEST",
+    "INVALID_ACTIVATION_REQUEST", "INVALID_ORGANIZATION_REQUEST", "INVALID_SUBSCRIPTION_REQUEST",
+    "INVALID_SUBSCRIPTION_STATUS_REQUEST", "INVALID_SUBSCRIPTION_STATUS_PLAN_PAIR",
+    "INVALID_INSTALLATION_QUERY", "INVALID_INSTALLATION_REQUEST", "OPERATOR_ID_REQUIRED",
+  ];
+  return codes.find((code) => message.includes(code)) ?? null;
 }
 
 export default {
@@ -145,44 +176,42 @@ export default {
       }
 
       if (request.method === "POST" && url.pathname === "/v1/activations") {
-        const body = await request.json() as Record<string, unknown>;
-        const code = typeof body.activationCode === "string" ? body.activationCode.trim() : "";
-        const installationId = typeof body.installationId === "string" ? body.installationId.trim() : "";
-        const fingerprint = typeof body.fingerprint === "string" ? body.fingerprint.trim() : "";
-        const installationSecret = typeof body.installationSecret === "string"
-          ? body.installationSecret.trim()
-          : "";
-        const version = typeof body.appVersion === "string" ? body.appVersion : "";
+        const body = await readObject(request);
+        const code = typeof body?.activationCode === "string" ? body.activationCode.trim() : "";
+        const installationId = typeof body?.installationId === "string" ? body.installationId.trim() : "";
+        const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint.trim() : "";
+        const installationSecret = typeof body?.installationSecret === "string"
+          ? body.installationSecret.trim() : "";
+        const version = typeof body?.appVersion === "string" ? body.appVersion : "";
         if (!/^[A-Z0-9-]{20,80}$/.test(code) ||
             !/^[A-Za-z0-9-]{20,80}$/.test(installationId) ||
             fingerprint.length < 16 || fingerprint.length > 512 ||
             !/^[A-Za-z0-9_-]{40,100}$/.test(installationSecret)) {
           return json({ error: "INVALID_ACTIVATION_REQUEST" }, 400, allowedOrigin);
         }
-        const record = await supabaseRpc(env, "license_activate_installation", {
+        const record = await supabaseRpc<LicenseRecord>(env, "license_activate_installation", {
           p_code_hash: await sha256(code),
           p_installation_key: installationId,
           p_fingerprint_hash: await sha256(fingerprint),
           p_installation_secret_hash: await sha256(installationSecret),
           p_app_version: version.slice(0, 64),
-        }) as LicenseRecord;
+        });
         const signed = await signLicense(env, record);
         return json({ license: signed.token, claims: signed.claims }, 200, allowedOrigin);
       }
 
       const heartbeat = url.pathname.match(/^\/v1\/installations\/([A-Za-z0-9-]{20,80})\/heartbeat$/);
       if (request.method === "POST" && heartbeat) {
-        const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+        const body = await readObject(request);
         const installationSecret = typeof body?.installationSecret === "string"
-          ? body.installationSecret.trim()
-          : "";
+          ? body.installationSecret.trim() : "";
         if (!/^[A-Za-z0-9_-]{40,100}$/.test(installationSecret)) {
           return json({ error: "INVALID_HEARTBEAT_REQUEST" }, 400, allowedOrigin);
         }
-        const record = await supabaseRpc(env, "license_get_heartbeat", {
+        const record = await supabaseRpc<LicenseRecord>(env, "license_get_heartbeat", {
           p_installation_key: heartbeat[1],
           p_installation_secret_hash: await sha256(installationSecret),
-        }) as LicenseRecord;
+        });
         if (record.blocked) {
           return json({ error: record.reason ?? "LICENSE_NOT_ACTIVE" }, 403, allowedOrigin);
         }
@@ -190,28 +219,139 @@ export default {
         return json({ license: signed.token, claims: signed.claims }, 200, allowedOrigin);
       }
 
-      if (request.method === "POST" && url.pathname === "/operator/activation-codes") {
-        const auth = request.headers.get("authorization") ?? "";
-        const supplied = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-        if (!env.PLATFORM_OPERATOR_TOKEN || !safeEqual(supplied, env.PLATFORM_OPERATOR_TOKEN)) {
-          return json({ error: "UNAUTHORIZED" }, 401, allowedOrigin);
+      const email = operatorEmail(request, env);
+      if (url.pathname.startsWith("/operator/") && !email) {
+        return json({ error: "OPERATOR_ACCESS_DENIED" }, 401, allowedOrigin);
+      }
+      const actor = email ?? "";
+
+      if (request.method === "GET" && url.pathname === "/operator/dashboard") {
+        const result = await supabaseRpc<unknown>(env, "license_operator_dashboard", { p_actor_email: actor });
+        return json(result, 200, allowedOrigin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/operator/organizations") {
+        const result = await supabaseRpc<unknown>(env, "license_operator_list_organizations", { p_actor_email: actor });
+        return json({ organizations: result }, 200, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/operator/organizations") {
+        const body = await readObject(request);
+        if (!body || typeof body.organizationKey !== "string" || typeof body.displayName !== "string") {
+          return json({ error: "INVALID_ORGANIZATION_REQUEST" }, 400, allowedOrigin);
         }
-        const body = await request.json() as Record<string, unknown>;
-        const organizationId = typeof body.organizationId === "string" ? body.organizationId : "";
-        const expiresAt = typeof body.expiresAt === "string" ? body.expiresAt : "";
-        const operatorId = env.PLATFORM_OPERATOR_ID?.trim() || "platform-operator";
-        if (!/^[0-9a-f-]{36}$/i.test(organizationId) ||
-            !Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now()) {
+        const result = await supabaseRpc<unknown>(env, "license_operator_create_organization", {
+          p_actor_email: actor,
+          p_organization_key: body.organizationKey,
+          p_display_name: body.displayName,
+        });
+        return json(result, 201, allowedOrigin);
+      }
+
+      const organizationSubscriptions = url.pathname.match(/^\/operator\/organizations\/([^/]+)\/subscriptions$/);
+      if (organizationSubscriptions && !parseUuid(organizationSubscriptions[1])) {
+        return json({ error: "INVALID_ORGANIZATION_ID" }, 400, allowedOrigin);
+      }
+      if (request.method === "POST" && organizationSubscriptions) {
+        const body = await readObject(request);
+        const planCode = typeof body?.planCode === "string" ? body.planCode : "";
+        const status = typeof body?.status === "string" ? body.status : "";
+        const interval = body?.billingInterval === null ? null :
+          typeof body?.billingInterval === "string" ? body.billingInterval : null;
+        const startsAt = typeof body?.startsAt === "string" ? body.startsAt : new Date().toISOString();
+        const expiresAt = typeof body?.expiresAt === "string" ? body.expiresAt : null;
+        const maxInstallations = typeof body?.maxInstallations === "number" ? body.maxInstallations : 1;
+        const operatorOverride = body?.operatorOverride === true;
+        if (!["OMNIKES_149", "OMNIKES_249", "OMNIKES_299", "FREE"].includes(planCode) ||
+            !["TRIAL", "ACTIVE", "FREE", "LEGACY"].includes(status) ||
+            (interval !== null && !["MONTHLY", "ANNUAL"].includes(interval)) ||
+            !Number.isInteger(maxInstallations) || maxInstallations < 1 || maxInstallations > 10000 ||
+            !Number.isFinite(Date.parse(startsAt)) ||
+            (expiresAt !== null && !Number.isFinite(Date.parse(expiresAt)))) {
+          return json({ error: "INVALID_SUBSCRIPTION_REQUEST" }, 400, allowedOrigin);
+        }
+        const result = await supabaseRpc<unknown>(env, "license_operator_create_subscription", {
+          p_actor_email: actor,
+          p_organization_id: organizationSubscriptions[1],
+          p_plan_code: planCode,
+          p_status: status,
+          p_billing_interval: interval,
+          p_starts_at: startsAt,
+          p_expires_at: expiresAt,
+          p_max_installations: maxInstallations,
+          p_operator_override: operatorOverride,
+        });
+        return json(result, 201, allowedOrigin);
+      }
+
+      const subscriptionStatus = url.pathname.match(/^\/operator\/subscriptions\/([^/]+)$/);
+      if (subscriptionStatus && !parseUuid(subscriptionStatus[1])) {
+        return json({ error: "INVALID_SUBSCRIPTION_ID" }, 400, allowedOrigin);
+      }
+      if (request.method === "PATCH" && subscriptionStatus) {
+        const body = await readObject(request);
+        const status = typeof body?.status === "string" ? body.status : "";
+        if (!["ACTIVE", "SUSPENDED", "EXPIRED", "CANCELLED", "TRIAL", "FREE", "LEGACY"].includes(status)) {
+          return json({ error: "INVALID_SUBSCRIPTION_STATUS_REQUEST" }, 400, allowedOrigin);
+        }
+        const result = await supabaseRpc<unknown>(env, "license_operator_set_subscription_status", {
+          p_actor_email: actor,
+          p_subscription_id: subscriptionStatus[1],
+          p_status: status,
+        });
+        return json(result, 200, allowedOrigin);
+      }
+
+      const organizationInstallations = url.pathname.match(/^\/operator\/organizations\/([^/]+)\/installations$/);
+      if (organizationInstallations && !parseUuid(organizationInstallations[1])) {
+        return json({ error: "INVALID_ORGANIZATION_ID" }, 400, allowedOrigin);
+      }
+      if (request.method === "GET" && organizationInstallations) {
+        const result = await supabaseRpc<unknown>(env, "license_operator_list_installations", {
+          p_actor_email: actor,
+          p_organization_id: organizationInstallations[1],
+        });
+        return json({ installations: result }, 200, allowedOrigin);
+      }
+
+      const revokeInstallation = url.pathname.match(/^\/operator\/installations\/([^/]+)\/revoke$/);
+      if (revokeInstallation && !parseUuid(revokeInstallation[1])) {
+        return json({ error: "INVALID_INSTALLATION_ID" }, 400, allowedOrigin);
+      }
+      if (request.method === "POST" && revokeInstallation) {
+        const result = await supabaseRpc<unknown>(env, "license_operator_revoke_installation", {
+          p_actor_email: actor,
+          p_installation_id: revokeInstallation[1],
+        });
+        return json(result, 200, allowedOrigin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/operator/events") {
+        const requested = Number(url.searchParams.get("limit") ?? "100");
+        const limit = Number.isFinite(requested) ? Math.max(1, Math.min(250, Math.floor(requested))) : 100;
+        const result = await supabaseRpc<unknown>(env, "license_operator_list_events", {
+          p_actor_email: actor,
+          p_limit: limit,
+        });
+        return json({ events: result }, 200, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/operator/activation-codes") {
+        const body = await readObject(request);
+        const organizationId = typeof body?.organizationId === "string" ? body.organizationId : "";
+        const expiresAt = typeof body?.expiresAt === "string" ? body.expiresAt : "";
+        if (!parseUuid(organizationId) || !Number.isFinite(Date.parse(expiresAt)) ||
+            Date.parse(expiresAt) <= Date.now()) {
           return json({ error: "INVALID_CODE_REQUEST" }, 400, allowedOrigin);
         }
         const rawCode = Array.from(crypto.getRandomValues(new Uint8Array(24)))
           .map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
-        const code = rawCode.match(/.{1,8}/g)!.join("-");
-        await supabaseRpc(env, "license_issue_activation_code", {
+        const code = rawCode.match(/.{1,8}/g)?.join("-") ?? rawCode;
+        await supabaseRpc<unknown>(env, "license_issue_activation_code", {
           p_code_hash: await sha256(code),
           p_organization_id: organizationId,
           p_expires_at: expiresAt,
-          p_operator_id: operatorId,
+          p_operator_id: actor,
         });
         return json({ activationCode: code, expiresAt }, 201, allowedOrigin);
       }
@@ -219,16 +359,8 @@ export default {
       return json({ error: "NOT_FOUND" }, 404, allowedOrigin);
     } catch (error) {
       const message = error instanceof Error ? error.message : "INTERNAL_ERROR";
-      const known = [
-        "ACTIVATION_CODE_INVALID", "SUBSCRIPTION_NOT_ACTIVE",
-        "INSTALLATION_LIMIT_REACHED", "INSTALLATION_NOT_ACTIVE",
-        "INSTALLATION_ID_CONFLICT", "INSTALLATION_SECRET_CONFLICT",
-        "ACTIVATION_CODE_ALREADY_REDEEMED", "INSTALLATION_NOT_FOUND",
-        "INSTALLATION_AUTH_FAILED", "ORGANIZATION_NOT_FOUND",
-        "INVALID_CODE_REQUEST", "INVALID_ACTIVATION_REQUEST",
-      ];
-      const code = known.find((item) => message.includes(item));
-      return json({ error: code ?? "LICENSE_SERVICE_UNAVAILABLE" }, code ? 403 : 503, allowedOrigin);
+      const code = knownError(message);
+      return json({ error: code ?? "LICENSE_SERVICE_UNAVAILABLE" }, code ? 400 : 503, allowedOrigin);
     }
   },
 };
