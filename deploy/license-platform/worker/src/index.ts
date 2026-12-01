@@ -1,4 +1,4 @@
-import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements";
+import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements.ts";
 
 export interface Env {
   SUPABASE_URL: string;
