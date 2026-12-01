@@ -295,7 +295,7 @@ test("operator portal returns a no-store HTML page with a nonce-based CSP", asyn
     assert.ok(nonce, "CSP must require a per-response script nonce");
     assert.match(html, new RegExp('<script nonce="' + nonce + '">'));
     assert.match(html, /Portail opérateur/);
-    assert.match(html, /operator@example\\.test/);
+    assert.match(html, /operator@example\.test/);
     assert.doesNotMatch(html, /<script[^>]+src=/i);
   } finally {
     globalThis.fetch = originalFetch;
