@@ -36,11 +36,6 @@ interface InstallationIdentity {
   secret: string;
 }
 
-interface VerifiedLicense {
-  token: string;
-  claims: LicenseClaims;
-}
-
 export class CentralLicenseError extends Error {
   readonly statusCode: number;
   readonly code: string;
@@ -106,8 +101,10 @@ async function getPublicKey(publicKeySpki: string): Promise<CryptoKey> {
 }
 
 function sameStringSet(left: string[], right: readonly string[]) {
-  return left.length === right.length &&
-    [...left].sort().every((value, index) => value === [...right].sort()[index]);
+  const leftSorted = [...left].sort();
+  const rightSorted = [...right].sort();
+  return leftSorted.length === rightSorted.length &&
+    leftSorted.every((value, index) => value === rightSorted[index]);
 }
 
 function expectedCapabilities(claims: LicenseClaims, now: Date): string[] {
