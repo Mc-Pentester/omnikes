@@ -70,10 +70,10 @@ $null = Read-IdentityPayload $identityPath
 $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
 if (-not (Test-Path -LiteralPath $icacls)) { throw 'Windows icacls.exe is unavailable.' }
 
-& $icacls $licenseDirectory '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' '*S-1-5-32-545:(OI)(CI)(RX)' | Out-Null
+& $icacls $licenseDirectory '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not secure the OmniKes license directory ACL.' }
 
-& $icacls $identityPath '/inheritance:r' '/grant:r' '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' '*S-1-5-32-545:(R)' | Out-Null
+& $icacls $identityPath '/inheritance:r' '/grant:r' '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not secure the OmniKes installation identity ACL.' }
 
 Write-Host 'OmniKes installation identity is present, DPAPI-protected and access-restricted.'
