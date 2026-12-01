@@ -417,7 +417,8 @@ begin
        v_sub.plan_code <> 'FREE' or v_sub.billing_interval is not null
      ))
      or (p_status = 'ACTIVE' and (
-       v_sub.plan_code = 'FREE' or v_sub.billing_interval is null or v_sub.expires_at is null
+       v_sub.plan_code = 'FREE' or v_sub.billing_interval is null or
+       v_sub.expires_at is null or v_sub.expires_at <= now()
      ))
      or (p_status = 'LEGACY' and (
        v_sub.plan_code <> 'OMNIKES_149'
@@ -428,6 +429,7 @@ begin
        v_sub.plan_code <> 'OMNIKES_249'
        or v_sub.billing_interval is not null
        or v_sub.expires_at is distinct from v_sub.starts_at + interval '7 days'
+       or v_sub.expires_at <= now()
      )) then
     raise exception 'INVALID_SUBSCRIPTION_STATUS_PLAN_PAIR' using errcode = '22023';
   end if;
