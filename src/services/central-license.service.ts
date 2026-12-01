@@ -240,16 +240,30 @@ async function persistVerifiedLicense(
   token: string,
   claims: LicenseClaims,
 ) {
+  const serverIssuedAt = new Date(claims.iat * 1000);
+  const localObservedAt = new Date(Date.now());
+  const epoch = new Date(0);
+  await prisma.$executeRaw`
+    UPDATE public.organizations
+       SET "centralLicenseLastSyncAt" = GREATEST(
+             COALESCE("centralLicenseLastSyncAt", ${epoch}),
+             ${serverIssuedAt}
+           ),
+           "centralLicenseLastObservedAt" = GREATEST(
+             COALESCE("centralLicenseLastObservedAt", ${epoch}),
+             COALESCE("centralLicenseLastSyncAt", ${epoch}),
+             ${serverIssuedAt},
+             ${localObservedAt}
+           )
+     WHERE "id" = ${organizationId}
+  `;
+
   await prisma.organization.update({
     where: { id: organizationId },
     data: {
       centralLicenseToken: token,
       centralLicenseInstallationId: claims.installationId,
       centralLicenseOfflineUntil: new Date(claims.offlineUntil * 1000),
-      centralLicenseLastSyncAt: new Date(claims.iat * 1000),
-      centralLicenseLastObservedAt: new Date(
-        nextClockHighWaterMark(Date.now(), claims.iat * 1000),
-      ),
       subscriptionStatus: claims.status,
       subscriptionPlan: claims.plan === 'FREE' ? null : claims.plan,
       subscriptionExpiresAt: claims.subscriptionExpiresAt
