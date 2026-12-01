@@ -9,9 +9,11 @@ declare
   v_code_hash text;
   v_second_code_hash text;
   v_third_code_hash text;
+  v_fourth_code_hash text;
   v_fingerprint text;
   v_second_fingerprint text;
   v_third_fingerprint text;
+  v_fourth_fingerprint text;
   v_secret_hash text;
   v_first jsonb;
   v_retry jsonb;
@@ -200,6 +202,33 @@ begin
   end;
   if v_error is distinct from 'SUBSCRIPTION_NOT_ACTIVE' then
     raise exception 'ACTIVATION_IGNORED_LATEST_SUSPENDED_SUBSCRIPTION: %', coalesce(v_error, 'no error');
+  end if;
+
+  insert into public.license_subscriptions (
+    organization_id, status, plan_code, billing_interval, starts_at,
+    expires_at, max_installations, operator_override
+  ) values (
+    v_org, 'LEGACY', 'OMNIKES_149', null, now(), null, 3, false
+  );
+
+  v_fourth_code_hash := encode(digest('ci-activation-code-legacy', 'sha256'), 'hex');
+  v_fourth_fingerprint := encode(digest('ci-installation-fingerprint-legacy', 'sha256'), 'hex');
+  perform public.license_issue_activation_code(
+    v_fourth_code_hash, v_org, now() + interval '1 day', 'ci-test'
+  );
+
+  v_heartbeat := public.license_get_heartbeat(v_installation_key, v_secret_hash);
+  if v_heartbeat->>'subscriptionStatus' is distinct from 'LEGACY' then
+    raise exception 'LEGACY_HEARTBEAT_WAS_NOT_TREATED_AS_PERPETUAL';
+  end if;
+
+  v_first := public.license_activate_installation(
+    v_fourth_code_hash, 'test-installation-00000004', v_fourth_fingerprint,
+    encode(digest('ci-installation-secret-four', 'sha256'), 'hex'), 'ci-test'
+  );
+  if coalesce((v_first->>'blocked')::boolean, true)
+     or v_first->>'subscriptionStatus' is distinct from 'LEGACY' then
+    raise exception 'LEGACY_ACTIVATION_WAS_NOT_ALLOWED';
   end if;
 end;
 $;
