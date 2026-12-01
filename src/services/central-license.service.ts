@@ -5,6 +5,10 @@ import {
   SUBSCRIPTION_CAPABILITIES,
   type SubscriptionSnapshot,
 } from '@omnikes/services/subscription-entitlement.service';
+import {
+  isClockRollbackDetected,
+  nextClockHighWaterMark,
+} from '@omnikes/services/license-clock.service';
 
 const EXPECTED_ISSUER = 'https://licenses.omnikes.com';
 const EXPECTED_AUDIENCE = 'omnikes-desktop';
@@ -49,6 +53,36 @@ export class CentralLicenseError extends Error {
 }
 
 let publicKeyPromise: Promise<CryptoKey> | null = null;
+let clockMonitorStarted = false;
+
+export function startCentralLicenseClockMonitor() {
+  if (clockMonitorStarted) return;
+  clockMonitorStarted = true;
+
+  const advanceCheckpoint = async () => {
+    const now = new Date();
+    const epoch = new Date(0);
+    try {
+      await prisma.$executeRaw`
+        UPDATE public.organizations
+           SET "centralLicenseLastObservedAt" = GREATEST(
+             COALESCE("centralLicenseLastObservedAt", COALESCE("centralLicenseLastSyncAt", ${epoch})),
+             COALESCE("centralLicenseLastSyncAt", ${epoch}),
+             ${now}
+           )
+         WHERE "centralLicenseToken" IS NOT NULL
+      `;
+    } catch (error) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn('Central license clock checkpoint unavailable:', error);
+      }
+    }
+  };
+
+  void advanceCheckpoint();
+  const timer = setInterval(() => { void advanceCheckpoint(); }, 15_000);
+  timer.unref?.();
+}
 
 function getInstallationIdentity(): InstallationIdentity {
   const installationId = process.env.OMNIKES_INSTALLATION_ID?.trim() ?? '';
@@ -212,7 +246,10 @@ async function persistVerifiedLicense(
       centralLicenseToken: token,
       centralLicenseInstallationId: claims.installationId,
       centralLicenseOfflineUntil: new Date(claims.offlineUntil * 1000),
-      centralLicenseLastSyncAt: new Date(),
+      centralLicenseLastSyncAt: new Date(claims.iat * 1000),
+      centralLicenseLastObservedAt: new Date(
+        nextClockHighWaterMark(Date.now(), claims.iat * 1000),
+      ),
       subscriptionStatus: claims.status,
       subscriptionPlan: claims.plan === 'FREE' ? null : claims.plan,
       subscriptionExpiresAt: claims.subscriptionExpiresAt
@@ -347,6 +384,29 @@ export async function getEffectiveSubscriptionSnapshot(
   }
 
   try {
+    const nowMs = Date.now();
+    const [clockState] = await prisma.$queryRaw<Array<{ observedAt: Date }>>`
+      UPDATE public.organizations
+         SET "centralLicenseLastObservedAt" = GREATEST(
+           COALESCE("centralLicenseLastObservedAt", COALESCE("centralLicenseLastSyncAt", ${new Date(0)})),
+           COALESCE("centralLicenseLastSyncAt", ${new Date(0)}),
+           ${new Date(nowMs)}
+         )
+       WHERE "id" = ${organization.id}
+         AND "centralLicenseToken" IS NOT NULL
+      RETURNING "centralLicenseLastObservedAt" AS "observedAt"
+    `;
+    const checkpointMs = clockState?.observedAt instanceof Date
+      ? clockState.observedAt.getTime()
+      : Number.NaN;
+    if (!Number.isFinite(checkpointMs) || isClockRollbackDetected(nowMs, checkpointMs)) {
+      return {
+        subscriptionStatus: 'EXPIRED',
+        subscriptionPlan: null,
+        subscriptionExpiresAt: new Date(0),
+      };
+    }
+
     const identity = getInstallationIdentity();
     if (organization.centralLicenseInstallationId !== identity.installationId) {
       throw new CentralLicenseError('INSTALLATION_ID_MISMATCH', 403);
@@ -357,7 +417,7 @@ export async function getEffectiveSubscriptionSnapshot(
       identity.installationId,
       true,
     );
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(nowMs / 1000);
     const status = claims.mode === 'FULL' &&
       (now > claims.offlineUntil || now > claims.exp)
       ? 'EXPIRED'
