@@ -33,11 +33,20 @@ begin
   v_second_fingerprint := encode(digest('ci-installation-fingerprint-two', 'sha256'), 'hex');
   v_secret_hash := encode(digest('ci-installation-secret-one', 'sha256'), 'hex');
 
-  insert into public.license_activation_codes (
-    code_hash, organization_id, expires_at, created_by_operator
-  ) values
-    (v_code_hash, v_org, now() + interval '1 day', 'ci-test'),
-    (v_second_code_hash, v_org, now() + interval '1 day', 'ci-test');
+  perform public.license_issue_activation_code(
+    v_code_hash, v_org, now() + interval '1 day', 'ci-test'
+  );
+  perform public.license_issue_activation_code(
+    v_second_code_hash, v_org, now() + interval '1 day', 'ci-test'
+  );
+
+  select count(*) into v_event_count
+    from public.license_events
+   where organization_id = v_org
+     and event_type = 'ACTIVATION_CODE_ISSUED';
+  if v_event_count <> 2 then
+    raise exception 'ACTIVATION_CODE_AUDIT_NOT_ATOMIC';
+  end if;
 
   v_first := public.license_activate_installation(
     v_code_hash, v_installation_key, v_fingerprint, v_secret_hash, 'ci-test'
