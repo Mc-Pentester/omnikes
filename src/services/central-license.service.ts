@@ -272,7 +272,8 @@ export async function syncCentralLicense(organizationId: string, force = false) 
       centralLicenseLastSyncAt: true,
     },
   });
-  if (organization?.centralLicenseInstallationId &&
+  if (!organization) throw new CentralLicenseError('ORGANIZATION_NOT_FOUND', 404);
+  if (organization.centralLicenseInstallationId &&
       organization.centralLicenseInstallationId !== identity.installationId) {
     throw new CentralLicenseError('INSTALLATION_ID_MISMATCH', 403);
   }
