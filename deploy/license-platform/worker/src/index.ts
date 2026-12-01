@@ -57,9 +57,13 @@ async function signLicense(env: Env, record: LicenseRecord) {
   });
   const readExportOnly = capabilities.length === READ_EXPORT_CAPABILITIES.length &&
     READ_EXPORT_CAPABILITIES.every((capability) => capabilities.includes(capability));
-  const subscriptionEnd = record.subscriptionExpiresAt
-    ? Math.floor(new Date(record.subscriptionExpiresAt).getTime() / 1000)
-    : now + 30 * 86400;
+  const nonExpiringLicense = record.subscriptionStatus === "LEGACY" ||
+    (record.subscriptionStatus === "FREE" && !record.subscriptionExpiresAt);
+  const subscriptionEnd = nonExpiringLicense
+    ? now + 30 * 86400
+    : record.subscriptionExpiresAt
+      ? Math.floor(new Date(record.subscriptionExpiresAt).getTime() / 1000)
+      : now + 30 * 86400;
   const expiresAt = readExportOnly
     ? now + 10 * 365 * 86400
     : Math.min(subscriptionEnd, now + 30 * 86400);
