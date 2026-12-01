@@ -1,3 +1,5 @@
+import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements";
+
 export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
@@ -11,8 +13,8 @@ type LicenseRecord = {
   reason?: string;
   installationId: string;
   organizationId: string;
-  subscriptionId: string;
-  planCode: string;
+  subscriptionId: string | null;
+  planCode: string | null;
   subscriptionStatus: string;
   subscriptionExpiresAt: string | null;
   maxInstallations: number;
@@ -48,11 +50,22 @@ async function sha256(value: string): Promise<string> {
 
 async function signLicense(env: Env, record: LicenseRecord) {
   const now = Math.floor(Date.now() / 1000);
+  const capabilities = resolveLicenseCapabilities({
+    planCode: record.planCode,
+    subscriptionStatus: record.subscriptionStatus,
+    subscriptionExpiresAt: record.subscriptionExpiresAt,
+  });
+  const readExportOnly = capabilities.length === READ_EXPORT_CAPABILITIES.length &&
+    READ_EXPORT_CAPABILITIES.every((capability) => capabilities.includes(capability));
   const subscriptionEnd = record.subscriptionExpiresAt
     ? Math.floor(new Date(record.subscriptionExpiresAt).getTime() / 1000)
     : now + 30 * 86400;
-  const expiresAt = Math.min(subscriptionEnd, now + 30 * 86400);
-  const offlineUntil = Math.min(expiresAt, now + 7 * 86400);
+  const expiresAt = readExportOnly
+    ? now + 10 * 365 * 86400
+    : Math.min(subscriptionEnd, now + 30 * 86400);
+  const offlineUntil = readExportOnly
+    ? expiresAt
+    : Math.min(expiresAt, now + 7 * 86400);
   const claims = {
     iss: "https://licenses.omnikes.com",
     aud: "omnikes-desktop",
@@ -62,9 +75,9 @@ async function signLicense(env: Env, record: LicenseRecord) {
     subscriptionId: record.subscriptionId,
     plan: record.planCode,
     status: record.subscriptionStatus,
-    capabilities: record.planCode === "FREE"
-      ? ["pos.basic", "read.export"]
-      : ["pos.basic", "inventory", "reports", "read.export"],
+    mode: readExportOnly ? "READ_EXPORT" : capabilities.length === 0 ? "RESTRICTED" : "FULL",
+    capabilities,
+    offlineCapabilities: [...READ_EXPORT_CAPABILITIES],
     iat: now,
     exp: expiresAt,
     offlineUntil,
