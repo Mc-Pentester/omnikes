@@ -146,7 +146,9 @@ try {
       Start-Sleep -Seconds 1
     }
     Assert $appHealthReady 'OmniKes application service did not become healthy after a standard user started it.'
-    Write-Host 'STANDARD WINDOWS USER CAN START DEDICATED OMNIKES APPLICATION SERVICE: PASS'
+    $standardAppStop = Start-Process -FilePath $scExe -ArgumentList @('stop', 'OmniKesApplication') -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
+    Assert ($standardAppStop.ExitCode -ne 0) 'A standard Windows user unexpectedly has permission to stop the OmniKes application service.'
+    Write-Host 'STANDARD WINDOWS USER CAN START BUT CANNOT STOP THE APPLICATION SERVICE: PASS'
   } finally {
     if (Get-LocalUser -Name $qaUserName -ErrorAction SilentlyContinue) {
       Remove-LocalUser -Name $qaUserName
