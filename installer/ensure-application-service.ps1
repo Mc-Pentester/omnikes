@@ -55,6 +55,11 @@ if (-not (Test-Path $sc) -or -not (Test-Path $icacls)) {
   throw 'Windows service or ACL management tools are unavailable.'
 }
 
+function Remove-StandardUserAllowAces([string]$Path) {
+  & $icacls $Path '/remove:g' '*S-1-5-32-545' '*S-1-5-11' '*S-1-1-0' | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Could not remove standard-user ACL entries from $Path." }
+}
+
 $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 if (-not $existing) {
   $binaryPath = '"' + $serviceExe + '"'
@@ -76,11 +81,14 @@ if ($LASTEXITCODE -ne 0) { throw "Could not configure automatic recovery for $se
 & $icacls $InstallRoot '/grant' "${serviceAccount}:(OI)(CI)(RX)" '/T' '/C' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not grant the application service read access to packaged files.' }
 
+Remove-StandardUserAllowAces $appEnv
 & $icacls $appEnv '/inheritance:r' '/grant:r' '*S-1-5-18:(R)' '*S-1-5-32-544:(R)' "${serviceAccount}:(R)" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the OmniKes application environment file.' }
 
+Remove-StandardUserAllowAces $identityDir
 & $icacls $identityDir '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' "${serviceAccount}:(OI)(CI)(RX)" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the installation identity directory to the service and system administrators.' }
+Remove-StandardUserAllowAces $identityFile
 & $icacls $identityFile '/inheritance:r' '/grant:r' '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' "${serviceAccount}:(R)" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the protected installation identity.' }
 
@@ -103,6 +111,7 @@ $serviceWritable = @(
 )
 foreach ($directory in $serviceWritable) {
   New-Item -ItemType Directory -Path $directory -Force | Out-Null
+  Remove-StandardUserAllowAces $directory
   & $icacls $directory '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' "${serviceAccount}:(OI)(CI)(M)" | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "Could not grant the application service write access to $directory." }
 }
