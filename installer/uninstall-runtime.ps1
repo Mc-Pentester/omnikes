@@ -43,6 +43,23 @@ try {
 }
 
 try {
+  $applicationService = Get-Service -Name 'OmniKesApplication' -ErrorAction SilentlyContinue
+  if ($applicationService -and $applicationService.Status -ne 'Stopped') {
+    Write-Log 'Stopping OmniKesApplication before checking its Node.js child process.'
+    Stop-Service -Name 'OmniKesApplication' -Force -ErrorAction Stop
+    $applicationService = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+    $applicationService.WaitForStatus(
+      [System.ServiceProcess.ServiceControllerStatus]::Stopped,
+      [TimeSpan]::FromSeconds(45)
+    )
+  }
+  if ($applicationService) { $applicationService.Close() }
+} catch {
+  Write-Log "Application service stop warning: $($_.Exception.Message)"
+  $script:CleanupFailed = $true
+}
+
+try {
   $nodePath = Join-Path $InstallRoot 'runtime\node\node.exe'
   $serverPath = Join-Path $InstallRoot 'app\server.js'
   Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
