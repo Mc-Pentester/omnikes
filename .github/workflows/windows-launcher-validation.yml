@@ -38,7 +38,7 @@ jobs:
           $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           if (-not (Test-Path $csc)) { throw "The Windows .NET Framework C# compiler is unavailable." }
           $out = Join-Path $env:RUNNER_TEMP "omnikes.exe"
-          $arguments = @('/nologo', '/target:winexe', '/optimize+', "/out:$out", '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll', "/reference:$env:WEBVIEW2_LIB\Microsoft.Web.WebView2.WinForms.dll", "/reference:$env:WEBVIEW2_LIB\Microsoft.Web.WebView2.Core.dll", 'installer\OmniKesLauncher.cs')
+          $arguments = @('/nologo', '/target:winexe', '/optimize+', "/out:$out", '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Security.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll', "/reference:$env:WEBVIEW2_LIB\Microsoft.Web.WebView2.WinForms.dll", "/reference:$env:WEBVIEW2_LIB\Microsoft.Web.WebView2.Core.dll", 'installer\OmniKesLauncher.cs')
           & $csc @arguments
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path $out)) { throw "Native WebView2 launcher compilation failed." }
           Write-Host "Native launcher compilation: PASS ($out)"
@@ -57,6 +57,15 @@ jobs:
             if (-not $cs.Contains($key)) { throw "Native launcher does not isolate inherited environment variable $key." }
           }
           if (-not $cmd.Contains('ensure-postgres-service.ps1')) { throw "Launcher does not invoke the language-independent PostgreSQL recovery helper." }
+          if (-not $cs.Contains('ProtectedData.Unprotect')) { throw "Native launcher does not decrypt the protected installation identity." }
+          if (-not $cs.Contains('DataProtectionScope.LocalMachine')) { throw "Native launcher does not use machine-scoped DPAPI." }
+          foreach ($key in @('OMNIKES_INSTALLATION_ID', 'OMNIKES_INSTALLATION_FINGERPRINT', 'OMNIKES_INSTALLATION_SECRET')) {
+            if (-not $cs.Contains($key)) { throw "Native launcher does not pass $key to the local server process." }
+          }
+          $identity = Get-Content installer\ensure-license-identity.ps1 -Raw
+          if (-not $identity.Contains('ProtectedData]::Protect')) { throw "Installer does not protect the installation identity with DPAPI." }
+          if (-not $identity.Contains('icacls.exe')) { throw "Installer does not restrict access to the protected installation identity." }
+          if (-not $iss.Contains('ensure-license-identity.ps1')) { throw "Installer does not provision the protected installation identity." }
           if ($cmd -match 'findstr.exe /C:"STATE"') { throw "Launcher still parses localized sc.exe service output." }
           $recovery = Get-Content installer\ensure-postgres-service.ps1 -Raw
           foreach ($state in @('Running', 'Stopped', 'StartPending', 'StopPending')) { if (-not $recovery.Contains($state)) { throw "PostgreSQL recovery helper does not handle $state." } }
