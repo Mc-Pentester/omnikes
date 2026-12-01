@@ -155,6 +155,18 @@ test("operator API rejects a signed Access token with the wrong audience", async
   }
 });
 
+test("operator API rejects an expired Cloudflare Access JWT", async () => {
+  const token = await createAccessToken({ exp: Math.floor(Date.now() / 1000) - 60 });
+  const response = await worker.fetch(
+    new Request("https://licenses.example.test/operator/dashboard", {
+      headers: accessHeaders(token),
+    }),
+    env,
+  );
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "OPERATOR_ACCESS_DENIED" });
+});
+
 test("operator API rejects a token with an invalid RSA signature", async () => {
   const token = await createAccessToken({ keyPair: outsiderKeyPair });
   const originalFetch = globalThis.fetch;
