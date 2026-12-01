@@ -147,8 +147,8 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
     return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
   };
   const planName = (code) => ({
-    OMNIKES_149: 'Essentiel', OMNIKES_249: 'Professionnel',
-    OMNIKES_299: 'Entreprise', FREE: 'Gratuit'
+    OMNIKES_149: 'Essentiel ($149/an · $14.99/mois)', OMNIKES_249: 'Professionnel ($249/an · $24.99/mois)',
+    OMNIKES_299: 'Entreprise ($299/an · $29.99/mois)', FREE: 'Gratuit'
   })[code] || String(code || '—');
   const statusName = (status) => ({
     ACTIVE: 'Actif', TRIAL: 'Essai', LEGACY: 'Legacy', FREE: 'Gratuit',
@@ -318,6 +318,7 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
     if (state.selected) await loadOrganizationDetails();
   };
   const changeSubscription = async (id, status) => {
+    if (status === 'CANCELLED' && !confirm('Confirmer l’annulation de cet abonnement ?')) return;
     await api('/operator/subscriptions/' + encodeURIComponent(id), {
       method: 'PATCH',
       body: JSON.stringify({ status, reason: 'Mise à jour depuis le portail opérateur' })
