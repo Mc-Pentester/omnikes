@@ -372,10 +372,11 @@ begin
 
   insert into public.license_subscriptions (
     organization_id, status, plan_code, billing_interval, starts_at,
-    expires_at, max_installations, operator_override
+    expires_at, max_installations, operator_override, created_at, updated_at
   ) values (
     p_organization_id, p_status, p_plan_code, p_billing_interval, p_starts_at,
-    v_expires_at, p_max_installations, coalesce(p_operator_override, false)
+    v_expires_at, p_max_installations, coalesce(p_operator_override, false),
+    clock_timestamp(), clock_timestamp()
   ) returning * into v_sub;
 
   insert into public.license_events (organization_id, event_type, actor_type, actor_id, metadata)
