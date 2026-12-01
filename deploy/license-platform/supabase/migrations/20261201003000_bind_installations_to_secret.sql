@@ -117,7 +117,8 @@ begin
      where organization_id = v_code.organization_id
        and status = 'ACTIVE';
 
-    if v_count >= v_subscription.max_installations then
+    if v_count >= v_subscription.max_installations
+       and not v_subscription.operator_override then
       raise exception 'INSTALLATION_LIMIT_REACHED' using errcode = 'P0001';
     end if;
 
