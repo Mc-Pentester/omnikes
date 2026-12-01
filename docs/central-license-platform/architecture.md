@@ -59,7 +59,9 @@ The Worker mirrors `src/services/subscription-entitlement.service.ts` and signs 
 - Expired, cancelled, suspended or unprovisioned subscription: `data.read` and `data.export` only.
 - Unknown active plan: no capabilities (fail closed).
 
-The signed token also carries `offlineCapabilities` for read/export. The Windows client must switch to that fallback after the seven-day offline allowance or subscription expiry; server-side signing alone does not enforce local access.
+The signed token also carries `offlineCapabilities` for read/export. The Windows installer provisions a machine-bound DPAPI identity in ProgramData; the native launcher passes its installation ID, fingerprint and secret to the local Node server without exposing the secret to browser JavaScript. The local server verifies the Ed25519 signature before caching the token in the local organization record. The entitlement guard uses verified claims, not mutable local plan fields, and downgrades to read/export after the seven-day offline allowance. The heartbeat is best-effort and never blocks local checkout.
+
+Central sync remains disabled until the Windows package is built with the public SPKI key corresponding to the private key stored in the Worker. The private key is never included in the installer or POS database.
 
 ## API contract (target)
 
