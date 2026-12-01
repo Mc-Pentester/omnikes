@@ -20,6 +20,20 @@ Operator endpoints (all protected by Cloudflare Access and an email allowlist):
 - `POST /operator/activation-codes`: issue a one-time activation code; it is returned once.
 - `GET /operator/events?limit=100`: recent audit events (maximum 250).
 
+### Public API rate limits
+
+The Worker uses four Cloudflare Rate Limiting bindings. Activation is limited to
+20 requests per IP per minute and 5 attempts per activation-code hash per
+minute. Heartbeats are limited to 120 requests per IP per minute and 30 per
+installation per minute. Keys are SHA-256 hashed before being passed to the
+binding. If a binding is missing or unavailable, activation/heartbeat requests
+fail closed with HTTP 503; rejected requests return HTTP 429.
+
+Cloudflare's Worker rate-limit counters are approximate and local to each
+Cloudflare location, so they are an abuse-control layer rather than a strict
+global quota. A strict cross-location limit would require a Durable Object or
+another centralized counter.
+
 ### Operator authentication
 
 Every `/operator/*` request must carry a Cloudflare Access `Cf-Access-Jwt-Assertion`. The Worker downloads the Access JWKS from the configured team domain, verifies the RS256 signature, issuer, application audience, subject and token time claims, then checks the verified JWT email against `PLATFORM_OPERATOR_EMAILS`. The legacy `cf-access-authenticated-user-email` header is ignored; a caller cannot gain access by spoofing it. If the JWT, key endpoint, issuer or audience configuration is missing or invalid, access fails closed.
