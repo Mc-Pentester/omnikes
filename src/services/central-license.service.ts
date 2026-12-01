@@ -131,7 +131,8 @@ async function advanceClockCheckpoint(
 }
 
 export function startCentralLicenseClockMonitor() {
-  if (clockMonitorStarted) return;
+  if (clockMonitorStarted || !process.env.OMNIKES_INSTALLATION_SECRET ||
+      !process.env.OMNIKES_LICENSE_STATE_DIR) return;
   clockMonitorStarted = true;
 
   const advanceCheckpoint = async () => {
