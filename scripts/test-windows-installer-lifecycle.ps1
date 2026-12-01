@@ -309,7 +309,7 @@ try {
   # Put durable markers in PostgreSQL and in the legacy backup folder, then
   # verify the service migration copies backups without deleting the originals.
   [void](Invoke-Psql "CREATE TABLE IF NOT EXISTS installer_upgrade_probe (probe_key text PRIMARY KEY, probe_value text NOT NULL); INSERT INTO installer_upgrade_probe VALUES ('preservation', 'must-survive-upgrade') ON CONFLICT (probe_key) DO UPDATE SET probe_value = EXCLUDED.probe_value;")
-  $legacyBackupDir = Join-Path $installDir 'app\\.omnikes\\backups'
+  $legacyBackupDir = Join-Path $installDir 'app\.omnikes\backups'
   New-Item -ItemType Directory -Path $legacyBackupDir -Force | Out-Null
   $legacyBackupFile = Join-Path $legacyBackupDir 'legacy-backup-preservation-probe.txt'
   Set-Content -LiteralPath $legacyBackupFile -Value 'legacy-backup-must-survive-service-migration' -Encoding UTF8
