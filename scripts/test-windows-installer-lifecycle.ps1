@@ -148,7 +148,17 @@ try {
     Assert $appHealthReady 'OmniKes application service did not become healthy after a standard user started it.'
     $standardAppStop = Start-Process -FilePath $scExe -ArgumentList @('stop', 'OmniKesApplication') -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
     Assert ($standardAppStop.ExitCode -ne 0) 'A standard Windows user unexpectedly has permission to stop the OmniKes application service.'
-    Write-Host 'STANDARD WINDOWS USER CAN START BUT CANNOT STOP THE APPLICATION SERVICE: PASS'
+    $clockStateFile = Join-Path $programDataRoot 'license-state\clock-checkpoint.json'
+    $clockStateReady = $false
+    for ($attempt = 0; $attempt -lt 15; $attempt++) {
+      if (Test-Path -LiteralPath $clockStateFile) { $clockStateReady = $true; break }
+      Start-Sleep -Seconds 1
+    }
+    Assert $clockStateReady 'The Windows service did not create its protected license clock checkpoint.'
+    $clockReadProbeCommand = "try { [System.IO.File]::ReadAllBytes('$clockStateFile') | Out-Null; exit 0 } catch { exit 1 }"
+    $clockReadProbe = Start-Process -FilePath (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList @('-NoProfile', '-Command', $clockReadProbeCommand) -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
+    Assert ($clockReadProbe.ExitCode -ne 0) 'A standard Windows user could read the protected license clock checkpoint.'
+    Write-Host 'STANDARD WINDOWS USER CAN START BUT CANNOT STOP SERVICE OR READ LICENSE CLOCK STATE: PASS'
   } finally {
     if (Get-LocalUser -Name $qaUserName -ErrorAction SilentlyContinue) {
       Remove-LocalUser -Name $qaUserName
