@@ -2,7 +2,7 @@
 
 ## Status
 
-Architecture baseline for the first real-customer deployment. This document does not claim that a hosted service is deployed or that local OmniKes installations are already enforcing central licenses.
+Implementation baseline for the first real-customer deployment. The Worker, Supabase migrations, Windows client verification and service isolation are present in the code branch, but no hosted Worker/Supabase project, production signing key, Cloudflare Access policy or production domain has been deployed. This document does not claim the platform is live.
 
 ## Hosting target
 
@@ -43,7 +43,8 @@ No local user password, session token, customer record, sale, inventory item or 
 - Bind each license to the installation ID and require a separate cryptographically random installation secret for every heartbeat. Do not use a hardware serial number as the sole identity.
 - Send the installation secret only in the HTTPS request body; store only its SHA-256 hash and never place it in a URL or logs.
 - Reject malformed, expired, wrong-installation, wrong-secret or invalid-signature licenses.
-- Protect activation and heartbeat endpoints with rate limits and request validation.
+- Validate activation and heartbeat requests. Rate limiting and abuse monitoring remain deployment gates.
+- Verify every operator request's Cloudflare Access RS256 JWT against the configured team issuer, Access application audience and published JWKS; derive the audit email from the verified JWT, never from the legacy identity header. Missing or invalid Access configuration fails closed.
 - Store only hashes of activation codes, installation fingerprints and installation secrets.
 
 ## Entitlement mapping
@@ -59,9 +60,9 @@ The Worker mirrors `src/services/subscription-entitlement.service.ts` and signs 
 - Expired, cancelled, suspended or unprovisioned subscription: `data.read` and `data.export` only.
 - Unknown active plan: no capabilities (fail closed).
 
-The signed token also carries `offlineCapabilities` for read/export. The Windows installer provisions a machine-bound DPAPI identity in ProgramData; the native launcher passes its installation ID, fingerprint and secret to the local Node server without exposing the secret to browser JavaScript. The local server verifies the Ed25519 signature before caching the token in the local organization record. The entitlement guard uses verified claims, not mutable local plan fields, and downgrades to read/export after the seven-day offline allowance. The heartbeat is best-effort and never blocks local checkout.
+The signed token also carries `offlineCapabilities` for read/export. The Windows installer provisions a machine-wide DPAPI LocalMachine identity in ProgramData. A dedicated `NT SERVICE\\OmniKesApplication` virtual service account is the only non-administrator principal allowed to read the identity and application `.env`; the interactive WebView2 launcher can start the service but never reads or receives the secret. The service runs Node.js, keeps cache/temp/log/backup data in protected ProgramData directories, and starts after the local PostgreSQL service. The server retains its default LAN binding for optional networked terminals while the desktop launcher connects through loopback. The local server verifies the Ed25519 signature before caching the token in the local organization record. The entitlement guard uses verified claims, not mutable local plan fields, and downgrades to read/export after the seven-day offline allowance. The heartbeat is best-effort and never blocks local checkout.
 
-Central sync remains disabled until the Windows package is built with the public SPKI key corresponding to the private key stored in the Worker. The private key is never included in the installer or POS database.
+Central sync is disabled when the Windows package has no configured API URL/public SPKI key. For a configured build, the public SPKI key is embedded and verified locally; the private key is never included in the installer or POS database. The central API and Supabase project still require deployment before any customer activation can work.
 
 ## API contract (target)
 
@@ -71,7 +72,7 @@ Central sync remains disabled until the Windows package is built with the public
 - POST /v1/installations/{installationId}/revoke: operator-only revocation.
 - POST /v1/activation-codes: operator-only one-time activation-code issuance.
 
-All operator endpoints require platform-operator authentication and must write an audit event. Tenant administrator permissions are not sufficient.
+All operator endpoints require a cryptographically verified Cloudflare Access JWT (RS256, issuer, audience, time claims and signature), followed by the configured email allowlist. The audit actor is derived from the verified JWT. The Access application must require MFA; `workers_dev` is disabled. Tenant administrator permissions are not sufficient. The current implementation provides operator APIs, not a finished graphical operator portal.
 
 ## First-customer deployment gates
 
@@ -81,7 +82,7 @@ Do not invite paying customers until all gates pass:
 2. API is deployed with HTTPS, secrets configured, rate limits and health monitoring.
 3. Operator authentication and audit logging are verified.
 4. Activation, duplicate activation, installation-limit, renewal, suspension and revocation tests pass.
-5. Windows client verifies Ed25519 signatures locally and enforces the 7-day offline allowance.
+5. Windows client verifies Ed25519 signatures locally and enforces the 7-day offline allowance; the Windows installer service passes its security/backup lifecycle tests.
 6. Offline sales continue during API outage; after the grace period, only the configured read/export behavior is applied.
 7. Existing installations are migrated through an explicit opt-in activation flow. No automatic DB rewrite or data migration is permitted.
 
@@ -91,9 +92,8 @@ Free hosting can be used for an initial cohort, but it is not an availability gu
 
 ## Rollout sequence
 
-1. Create the central schema and isolated API.
-2. Implement operator-only customer/subscription/activation-code management.
-3. Implement activation and signed-license issuance.
-4. Integrate local verification and offline enforcement into the Windows client.
-5. Add operator dashboard views for installations and audit events.
-6. Deploy to free hosting, run a closed pilot, then onboard real customers gradually.
+1. **Code complete in PR:** central schema/migrations, Worker activation/heartbeat and operator APIs, signed-license verification/offline enforcement, and Windows service isolation.
+2. **Next code work:** finish operator authentication hardening, licensing business-rule tests, public API rate limits and client security regression tests.
+3. **Portal work:** build a graphical operator portal on top of the operator APIs; current code exposes APIs only.
+4. **Deployment work:** create the isolated Supabase project, configure Cloudflare Access/MFA and Worker secrets, publish the API on a stable HTTPS domain, and generate production signing keys.
+5. Run the full Windows installer lifecycle workflow, deploy to a closed pilot, verify backup/restore and monitoring, then onboard paying customers gradually.
