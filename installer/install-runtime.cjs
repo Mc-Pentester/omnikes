@@ -337,6 +337,18 @@ else if (fs.readFileSync(envPath, 'utf8') !== envContent) fs.writeFileSync(envPa
 fs.writeFileSync(portFile, String(port) + '\n');
 fs.writeFileSync(appPortFile, String(appPort) + '\n');
 
+// The generated .env contains the local PostgreSQL credential. Restrict it
+// immediately; the dedicated service account receives read access later.
+const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+const icacls = path.join(systemRoot, 'System32', 'icacls.exe');
+run(icacls, [
+  envPath,
+  '/inheritance:r',
+  '/grant:r',
+  '*S-1-5-18:(R)',
+  '*S-1-5-32-544:(R)',
+]);
+
 const prismaCli = path.join(app, 'node_modules', 'prisma', 'build', 'index.js');
 const schema = path.join(app, 'prisma', 'schema.prisma');
 const migrations = path.join(app, 'prisma', 'migrations');
