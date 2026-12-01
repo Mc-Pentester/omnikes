@@ -20,6 +20,7 @@ The operator code endpoint currently assumes the organization and subscription h
    - `supabase/migrations/20261201002000_harden_activation_concurrency_and_heartbeat.sql`
    - `supabase/migrations/20261201003000_bind_installations_to_secret.sql`
    - `supabase/migrations/20261201004000_atomic_activation_code_issuance.sql`
+   - `supabase/migrations/20261201005000_preserve_read_export_after_expiry.sql`
 3. Keep the project URL and service-role key private. Never put the service-role key in the website or Windows client.
 4. Configure database backups/exports and test a restore before onboarding paying customers.
 
@@ -99,7 +100,8 @@ The activation code is returned once. Only its SHA-256 hash is stored centrally.
 - The current Worker does not yet include request-rate limiting, robust operator account/MFA authentication, full customer/subscription provisioning, operator revoke/list endpoints, alerting or automated backup verification.
 - The Windows POS application does not yet verify these signatures or enforce the seven-day offline allowance. Do not treat an API response as effective license enforcement until that client work and tests are complete.
 - A heartbeat outage must never block checkout. Local license verification and offline policy must be implemented and tested before production activation is enabled.
-- The API currently maps a generic set of capabilities by plan. Replace this with the authoritative plan-entitlement mapping before customer launch.
+- The Worker now signs the same capability codes and plan levels as `src/services/subscription-entitlement.service.ts`: Essentiel (149), Professionnel (249), Entreprise (299), perpetual/time-limited FREE, and grandfathered LEGACY. Expired, cancelled, suspended or unprovisioned subscriptions receive only `data.read` and `data.export`; unknown active plan codes fail closed.
+- The local Windows client must still verify the signature and enforce the signed capability set, including the seven-day offline transition to read/export.
 
 ## Local checks
 
