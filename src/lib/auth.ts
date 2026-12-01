@@ -205,8 +205,6 @@ export async function requireSubscriptionCapability(
   const subscription = await getEffectiveSubscriptionSnapshot({
     id: organizationId,
     ...organization,
-    centralLicenseOfflineUntil: null,
-    centralLicenseLastSyncAt: null,
   });
   const decision = evaluateSubscriptionEntitlement(subscription, capability, operation);
   if (!decision.allowed) {
