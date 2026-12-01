@@ -41,6 +41,12 @@ alter table public.license_subscriptions
     )
   );
 
+alter table public.license_subscriptions
+  drop constraint if exists license_subscriptions_active_expiry_check;
+alter table public.license_subscriptions
+  add constraint license_subscriptions_active_expiry_check
+  check (status <> 'ACTIVE' or expires_at is not null);
+
 create or replace function public.license_activate_installation(
   p_code_hash text,
   p_installation_key text,
