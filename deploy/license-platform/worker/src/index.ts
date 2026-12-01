@@ -144,8 +144,8 @@ function accessIssuer(env: Env): string | null {
   if (!configured) return null;
   try {
     const url = new URL(configured.includes("://") ? configured : "https://" + configured);
-    if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash ||
-        url.username || url.password) return null;
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".cloudflareaccess.com") ||
+        url.pathname !== "/" || url.search || url.hash || url.username || url.password) return null;
     return url.origin;
   } catch {
     return null;
@@ -206,7 +206,8 @@ async function verifiedAccessEmail(request: Request, env: Env): Promise<string |
     if (claims.iss !== issuer || !tokenAudiences.includes(audience) ||
         typeof claims.exp !== "number" || !Number.isFinite(claims.exp) || claims.exp <= now ||
         typeof claims.iat !== "number" || !Number.isFinite(claims.iat) || claims.iat > now + 30 ||
-        (typeof claims.nbf === "number" && claims.nbf > now + 30) ||
+        (claims.nbf !== undefined && (typeof claims.nbf !== "number" ||
+          !Number.isFinite(claims.nbf) || claims.nbf > now + 30)) ||
         typeof claims.sub !== "string" || claims.sub.length < 1 || claims.sub.length > 256 ||
         typeof claims.email !== "string" || claims.email.trim().length < 3 || claims.email.length > 254) {
       return null;
@@ -244,7 +245,7 @@ async function verifiedAccessEmail(request: Request, env: Env): Promise<string |
 async function operatorEmail(request: Request, env: Env): Promise<string | null> {
   const email = await verifiedAccessEmail(request, env);
   if (!email) return null;
-  const allowed = env.PLATFORM_OPERATOR_EMAILS.split(",")
+  const allowed = (typeof env.PLATFORM_OPERATOR_EMAILS === "string" ? env.PLATFORM_OPERATOR_EMAILS : "").split(",")
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
   return allowed.includes(email) ? email : null;
