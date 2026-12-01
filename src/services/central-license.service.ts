@@ -7,7 +7,6 @@ import {
 } from '@omnikes/services/subscription-entitlement.service';
 import {
   isClockRollbackDetected,
-  nextClockHighWaterMark,
 } from '@omnikes/services/license-clock.service';
 
 const EXPECTED_ISSUER = 'https://licenses.omnikes.com';
