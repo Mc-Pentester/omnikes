@@ -6,6 +6,7 @@ import { AdminPageShell } from '@omnikes/components/layout/AdminPageShell';
 
 interface LicenseStatus {
   status: string;
+  mode: 'FULL' | 'READ_EXPORT' | 'RESTRICTED';
   plan: string | null;
   expiresAt: string | null;
   offlineUntil: string | null;
@@ -101,7 +102,8 @@ export default function AdministrationLicensePage() {
     ? PLAN_LABELS[status.plan] || status.plan
     : status?.status === 'LEGACY' ? 'Ancienne licence' : 'Aucun forfait';
 
-  const readOnly = ['EXPIRED', 'CANCELLED', 'SUSPENDED', 'NONE'].includes(status?.status || '');
+  const readOnly = status?.mode === 'READ_EXPORT';
+  const restricted = status?.mode === 'RESTRICTED';
 
   return (
     <AdminPageShell>
@@ -132,7 +134,7 @@ export default function AdministrationLicensePage() {
               <div>
                 <dt className="text-sm text-muted">État</dt>
                 <dd className="mt-1 font-medium">
-                  {readOnly ? 'Lecture et export uniquement' : status?.activated ? 'Licence activée' : 'Essai ou licence locale'}
+                  {restricted ? 'Forfait non reconnu — accès suspendu' : readOnly ? 'Lecture et export uniquement' : status?.activated ? 'Licence activée' : 'Essai ou licence locale'}
                 </dd>
               </div>
               <div>
