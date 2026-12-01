@@ -281,6 +281,7 @@ export async function syncCentralLicense(organizationId: string, force = false) 
     select: {
       centralLicenseInstallationId: true,
       centralLicenseLastSyncAt: true,
+      centralLicenseToken: true,
     },
   });
   if (!organization) throw new CentralLicenseError('ORGANIZATION_NOT_FOUND', 404);
@@ -288,9 +289,20 @@ export async function syncCentralLicense(organizationId: string, force = false) 
       organization.centralLicenseInstallationId !== identity.installationId) {
     throw new CentralLicenseError('INSTALLATION_ID_MISMATCH', 403);
   }
-  if (!force && organization.centralLicenseLastSyncAt &&
+  if (!force && organization.centralLicenseToken && organization.centralLicenseLastSyncAt &&
       Date.now() - organization.centralLicenseLastSyncAt.getTime() < HEARTBEAT_INTERVAL_MS) {
-    return { configured: true, synced: false, reason: 'RECENTLY_SYNCED' };
+    try {
+      const cachedClaims = await verifyLicenseToken(
+        organization.centralLicenseToken,
+        organizationId,
+        identity.installationId,
+      );
+      if (Date.now() < cachedClaims.offlineUntil * 1000) {
+        return { configured: true, synced: false, reason: 'RECENTLY_SYNCED' };
+      }
+    } catch {
+      // A damaged or unverifiable cache is refreshed from the central authority.
+    }
   }
 
   const payload = await postCentralJson(
