@@ -194,7 +194,7 @@ internal sealed class OmniKesApplicationService : ServiceBase
             throw new FileNotFoundException("The existing protected installation identity is missing. No replacement identity was generated.", path);
         byte[] protectedBytes = File.ReadAllBytes(path);
         byte[] plainBytes = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.LocalMachine);
-        string[] lines = Encoding.UTF8.GetString(plainBytes).Split(new char[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = Encoding.UTF8.GetString(plainBytes).Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length != 4 || lines[0] != "v1" ||
             !Regex.IsMatch(lines[1], "^[0-9a-fA-F-]{36}$") ||
             !Regex.IsMatch(lines[2], "^[A-Za-z0-9_-]{40,100}$") ||
