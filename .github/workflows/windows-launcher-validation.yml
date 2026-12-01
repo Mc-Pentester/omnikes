@@ -71,6 +71,12 @@ jobs:
           if (-not $identity.Contains('ProtectedData]::Protect')) { throw "Installer does not protect the installation identity with DPAPI." }
           if (-not $identity.Contains('icacls.exe')) { throw "Installer does not restrict access to the protected installation identity." }
           if (-not $iss.Contains('ensure-license-identity.ps1')) { throw "Installer does not provision the protected installation identity." }
+          $packageScript = Get-Content scripts\package-windows.ps1 -Raw
+          if (-not $packageScript.Contains('OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI')) { throw "Windows packaging does not accept the central license public key." }
+          if (-not $packageScript.Contains('license-platform-config.json')) { throw "Windows packaging does not create the central license config file." }
+          $runtimeScript = Get-Content installer\install-runtime.cjs -Raw
+          if (-not $runtimeScript.Contains('license-platform-config.json')) { throw "Windows runtime installer does not load the central license config." }
+          if (-not $runtimeScript.Contains('OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI')) { throw "Windows runtime installer does not configure the central license public key." }
           $tokens = $null
           $parseErrors = $null
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $identityPath), [ref]$tokens, [ref]$parseErrors) | Out-Null
