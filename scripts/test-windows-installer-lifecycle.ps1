@@ -115,6 +115,38 @@ try {
     }
     Assert $pgStartedForStandardUser 'PostgreSQL did not become ready after a standard user started its Windows service.'
     Write-Host 'STANDARD WINDOWS USER CAN START POSTGRESQL SERVICE: PASS'
+
+    # Standard users may control service start/stop but must not read secrets.
+    $identityFile = Join-Path $programDataRoot 'license\\installation-identity.dpapi'
+    $applicationEnv = Join-Path $installDir 'app\\.env'
+    foreach ($protectedFile in @($identityFile, $applicationEnv)) {
+      $probeCommand = "try { [System.IO.File]::ReadAllBytes('$protectedFile') | Out-Null; exit 0 } catch { exit 1 }"
+      $readProbe = Start-Process -FilePath (Join-Path $env:WINDIR 'System32\\WindowsPowerShell\\v1.0\\powershell.exe') -ArgumentList @('-NoProfile', '-Command', $probeCommand) -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
+      Assert ($readProbe.ExitCode -ne 0) "A standard Windows user could read protected OmniKes file: $protectedFile"
+    }
+    Write-Host 'STANDARD WINDOWS USER CANNOT READ LICENSE IDENTITY OR DATABASE CREDENTIALS: PASS'
+
+    $stopAppService = Start-Process -FilePath $scExe -ArgumentList @('stop', 'OmniKesApplication') -Wait -PassThru -WindowStyle Hidden
+    Assert ($stopAppService.ExitCode -eq 0) 'Administrator could not stop the OmniKes application service for the standard-user start test.'
+    $appServiceStopped = $false
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+      $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      if ($appServiceState.Status -eq 'Stopped') { $appServiceStopped = $true; break }
+      Start-Sleep -Seconds 1
+    }
+    Assert $appServiceStopped 'OmniKesApplication did not stop before the standard-user start test.'
+    $standardAppStart = Start-Process -FilePath $scExe -ArgumentList @('start', 'OmniKesApplication') -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
+    Assert ($standardAppStart.ExitCode -eq 0) "A standard Windows user could not start OmniKesApplication (sc.exe exit $($standardAppStart.ExitCode))."
+    $appHealthReady = $false
+    for ($attempt = 0; $attempt -lt 90; $attempt++) {
+      try {
+        $appHealth = Invoke-WebRequest -Uri "$baseUrl/api/health" -UseBasicParsing -TimeoutSec 2
+        if ($appHealth.StatusCode -eq 200) { $appHealthReady = $true; break }
+      } catch {}
+      Start-Sleep -Seconds 1
+    }
+    Assert $appHealthReady 'OmniKes application service did not become healthy after a standard user started it.'
+    Write-Host 'STANDARD WINDOWS USER CAN START DEDICATED OMNIKES APPLICATION SERVICE: PASS'
   } finally {
     if (Get-LocalUser -Name $qaUserName -ErrorAction SilentlyContinue) {
       Remove-LocalUser -Name $qaUserName
@@ -125,7 +157,7 @@ try {
   Assert ($initialBackups.Count -eq 0) 'A fresh Windows installation created an unnecessary pre-migration backup.'
 
   # The installer provisions and starts the application under its dedicated service account.
-  Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
+  if ((Get-Service -Name 'OmniKesApplication').Status -ne 'Running') { Start-Service -Name 'OmniKesApplication' -ErrorAction Stop }
   $healthReady = $false
   for ($attempt = 0; $attempt -lt 90; $attempt++) {
     try {
