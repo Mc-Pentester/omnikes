@@ -22,7 +22,7 @@ begin
 
   v_sub := public.license_operator_create_subscription(
     'ci.operator@example.test', v_id, 'OMNIKES_249', 'TRIAL',
-    null, now(), now() + interval '7 days', 3, false
+    null, now(), null, 3, false
   );
   v_subscription_id := (v_sub->>'id')::uuid;
 
