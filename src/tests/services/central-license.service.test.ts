@@ -103,6 +103,20 @@ describe('central signed license cache', () => {
     expect(snapshot.subscriptionStatus).toBe('EXPIRED');
   });
 
+  it('keeps an unknown plan fully restricted even after its token expires', async () => {
+    const token = await createToken({
+      plan: 'UNKNOWN_PLAN',
+      mode: 'RESTRICTED',
+      capabilities: [],
+      iat: now - 3600,
+      offlineUntil: now - 2,
+      exp: now - 1,
+    });
+    const snapshot = await getEffectiveSubscriptionSnapshot(organization(token, installationId));
+    expect(snapshot.subscriptionStatus).toBe('ACTIVE');
+    expect(snapshot.subscriptionPlan).toBe('UNKNOWN_PLAN');
+  });
+
   it('fails closed when the cached license signature is invalid', async () => {
     const token = await createToken();
     const [payload, signature] = token.split('.');
