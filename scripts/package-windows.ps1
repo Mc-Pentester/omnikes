@@ -242,12 +242,9 @@ $pgRoot = Join-Path $root "vendor\postgresql\runtime\pgsql"
 if (-not (Test-Path (Join-Path $pgRoot "bin\postgres.exe"))) { throw "Prepared PostgreSQL runtime not found." }
 Copy-Item (Join-Path $pgRoot "*") $postgres -Recurse -Force
 
-Copy-Item "installer\ensure-postgres-service.ps1" $installer -Force
-Copy-Item "installer\install-runtime.cmd" $installer -Force
 Copy-Item "installer\install-runtime.cjs" $installer -Force
 Copy-Item "installer\initialize-rbac.cjs" $installer -Force
 Copy-Item "config\rbac-catalog.json" (Join-Path $installer "rbac-catalog.json") -Force
-Copy-Item "installer\prepare-user-env.cjs" $installer -Force
 
 # The public key is not secret. It is embedded in the installer only when the
 # release pipeline supplies the SPKI public key corresponding to the Worker key.
