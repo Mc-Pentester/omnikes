@@ -60,7 +60,8 @@ begin
     from public.license_subscriptions
    where organization_id = v_installation.organization_id
    order by created_at desc, id desc
-   limit 1;
+   limit 1
+   for share;
 
   if not found then
     insert into public.license_events (
