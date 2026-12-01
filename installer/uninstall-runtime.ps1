@@ -50,7 +50,7 @@ try {
       $_.ExecutablePath -and
       [System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $nodePath -and
       $_.CommandLine -and
-      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\\installer\\\.\.\\app\\server\.js', '\app\server.js') -and
+      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\installer\\.\.\app\server\.js', '\app\server.js') -and
       $normalizedCommandLine.IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
     } |
     ForEach-Object {
@@ -63,7 +63,7 @@ try {
       $_.ExecutablePath -and
       [System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $nodePath -and
       $_.CommandLine -and
-      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\\installer\\\.\.\\app\\server\.js', '\app\server.js') -and
+      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\installer\\.\.\app\server\.js', '\app\server.js') -and
       $normalizedCommandLine.IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
     }
   if ($remainingNode) {
@@ -90,7 +90,7 @@ try {
     }
     $applicationService.Close()
     Write-Log 'Deleting OmniKesApplication Windows service registration'
-    & "$env:SystemRoot\\System32\\sc.exe" delete OmniKesApplication | Out-Null
+    & "$env:SystemRoot\System32\sc.exe" delete OmniKesApplication | Out-Null
     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1060) {
       throw "sc.exe delete OmniKesApplication failed with exit code $LASTEXITCODE"
     }
