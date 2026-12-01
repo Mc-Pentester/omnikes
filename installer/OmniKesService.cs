@@ -118,6 +118,7 @@ internal sealed class OmniKesApplicationService : ServiceBase
             env["OMNIKES_LOGS_DIR"] = Path.Combine(programData, "OmniKes", "logs");
             env["OMNIKES_TEMP_DIR"] = Path.Combine(programData, "OmniKes", "temp");
             env["OMNIKES_BACKUP_DIR"] = Path.Combine(programData, "OmniKes", "backups");
+            env["OMNIKES_LICENSE_STATE_DIR"] = Path.Combine(programData, "OmniKes", "license-state");
             env["TEMP"] = env["OMNIKES_TEMP_DIR"];
             env["TMP"] = env["OMNIKES_TEMP_DIR"];
             env["OMNIKES_LOG_DIR"] = env["OMNIKES_LOGS_DIR"];
@@ -130,6 +131,7 @@ internal sealed class OmniKesApplicationService : ServiceBase
             Directory.CreateDirectory(env["OMNIKES_CACHE_DIR"]);
             Directory.CreateDirectory(env["OMNIKES_LOGS_DIR"]);
             Directory.CreateDirectory(env["OMNIKES_TEMP_DIR"]);
+            Directory.CreateDirectory(env["OMNIKES_LICENSE_STATE_DIR"]);
             Directory.CreateDirectory(env["NEXT_CACHE_DIR"]);
 
             Process child = new Process();
