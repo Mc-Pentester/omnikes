@@ -28,7 +28,12 @@ const outsiderKeyPair = await webcrypto.subtle.generateKey(
 const exportedJwk = await webcrypto.subtle.exportKey("jwk", accessKeyPair.publicKey);
 const accessJwk = { ...exportedJwk, kid: "omnikes-access-test-key", alg: "RS256", use: "sig" };
 
+const allowRateLimit = { limit: async () => ({ success: true }) };
 const env = {
+  ACTIVATION_IP_RATE_LIMITER: allowRateLimit,
+  ACTIVATION_CODE_RATE_LIMITER: allowRateLimit,
+  HEARTBEAT_IP_RATE_LIMITER: allowRateLimit,
+  HEARTBEAT_INSTALLATION_RATE_LIMITER: allowRateLimit,
   SUPABASE_URL: "https://supabase.example.test",
   SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
   PLATFORM_OPERATOR_EMAILS: "operator@example.test,second@example.test",
@@ -85,6 +90,75 @@ function certsResponse() {
     headers: { "content-type": "application/json" },
   });
 }
+
+test("activation endpoint stops before Supabase when the IP limiter denies a request", async () => {
+  const originalFetch = globalThis.fetch;
+  let supabaseCalled = false;
+  let limiterKey = "";
+  const limitedEnv = {
+    ...env,
+    ACTIVATION_IP_RATE_LIMITER: {
+      limit: async ({ key }) => {
+        limiterKey = key;
+        return { success: false };
+      },
+    },
+  };
+  globalThis.fetch = async () => {
+    supabaseCalled = true;
+    return new Response("{}", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://licenses.example.test/v1/activations", {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.7" },
+        body: JSON.stringify({
+          activationCode: "ABCD-EFGH-IJKL-MNOP-QRST",
+          installationId: "install-identity-00000001",
+          fingerprint: "fingerprint-value-long-enough",
+          installationSecret: "A".repeat(43),
+          appVersion: "1.0.0",
+        }),
+      }),
+      limitedEnv,
+    );
+    assert.equal(response.status, 429);
+    assert.deepEqual(await response.json(), { error: "RATE_LIMIT_EXCEEDED" });
+    assert.match(limiterKey, /^[a-f0-9]{64}$/);
+    assert.equal(supabaseCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("heartbeat endpoint fails closed when its rate limiter is unavailable", async () => {
+  const originalFetch = globalThis.fetch;
+  let supabaseCalled = false;
+  const limitedEnv = { ...env, HEARTBEAT_INSTALLATION_RATE_LIMITER: undefined };
+  globalThis.fetch = async () => {
+    supabaseCalled = true;
+    return new Response("{}", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://licenses.example.test/v1/installations/install-identity-00000001/heartbeat", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "203.0.113.7",
+        },
+        body: JSON.stringify({ installationSecret: "A".repeat(43) }),
+      }),
+      limitedEnv,
+    );
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "RATE_LIMITER_UNAVAILABLE" });
+    assert.equal(supabaseCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test("operator API rejects a spoofed email header without a signed Access JWT", async () => {
   const originalFetch = globalThis.fetch;
