@@ -42,6 +42,7 @@ model Organization {
   centralLicenseInstallationId String?
   centralLicenseOfflineUntil DateTime?
   centralLicenseLastSyncAt DateTime?
+  centralLicenseLastObservedAt DateTime?
 
   // Configuration flags
   cloudEnabled       Boolean @default(false)
