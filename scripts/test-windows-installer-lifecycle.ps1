@@ -42,17 +42,15 @@ function Install-OmniKes {
 }
 
 function Stop-OmniKesServer {
-  $nodePath = Join-Path $installDir 'runtime\node\node.exe'
-  $serverPath = Join-Path $installDir 'app\server.js'
-  Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
-    Where-Object {
-      $_.ExecutablePath -and
-      [System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $nodePath -and
-      $_.CommandLine -and
-      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\\installer\\\.\.\\app\\server\.js', '\app\server.js') -and
-      $normalizedCommandLine.IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
-    } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  $service = Get-Service -Name 'OmniKesApplication' -ErrorAction SilentlyContinue
+  if ($service) {
+    if ($service.Status -ne 'Stopped') {
+      Stop-Service -Name 'OmniKesApplication' -Force -ErrorAction Stop
+      $service = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      $service.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(45))
+    }
+    $service.Close()
+  }
   Start-Sleep -Seconds 2
 }
 
@@ -126,10 +124,8 @@ try {
   $initialBackups = @(Get-ChildItem -LiteralPath (Join-Path $programDataRoot 'backups') -Filter 'omnikes-pre-migration-*.dump' -File -ErrorAction SilentlyContinue)
   Assert ($initialBackups.Count -eq 0) 'A fresh Windows installation created an unnecessary pre-migration backup.'
 
-  # Launch the local server without opening a browser or requiring an interactive desktop.
-  $launcher = Join-Path $installDir 'installer\OmniKesLauncher.cmd'
-  $quotedLauncher = '"' + $launcher + '"'
-  Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/c', $quotedLauncher) -WindowStyle Hidden
+  # The installer provisions and starts the application under its dedicated service account.
+  Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
   $healthReady = $false
   for ($attempt = 0; $attempt -lt 90; $attempt++) {
     try {
@@ -300,10 +296,8 @@ try {
   Assert ($probe -eq 'must-survive-upgrade') 'In-place upgrade did not preserve the PostgreSQL database.'
   $storeAfterUpgrade = Invoke-Psql $storePersistedSql
   Assert ([int]$storeAfterUpgrade -eq 1) 'In-place upgrade did not preserve the first organization and store.'
-  # Verify the upgraded package can start the application, not just preserve its database.
-  $launcher = Join-Path $installDir 'installer\OmniKesLauncher.cmd'
-  $quotedLauncher = '"' + $launcher + '"'
-  Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/c', $quotedLauncher) -WindowStyle Hidden
+  # Verify the upgraded package has restarted its dedicated application service.
+  Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
   $upgradeHealthReady = $false
   for ($attempt = 0; $attempt -lt 90; $attempt++) {
     try {
