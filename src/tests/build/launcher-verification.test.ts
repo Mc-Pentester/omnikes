@@ -69,6 +69,11 @@ describe('Windows Launcher Verification', () => {
     const packaging = readFileSync(path.join(root, 'scripts', 'package-windows.ps1'), 'utf8');
     expect(serviceProvisioning).toContain('NT SERVICE\\OmniKesApplication');
     expect(serviceProvisioning).toContain('LCRPLO');
+    expect(serviceProvisioning).not.toContain('RPWP');
+    expect(serviceProvisioning).toContain('${serviceAccount}:(OI)(CI)(RX)');
+    expect(serviceProvisioning).toContain('legacyBackupDir');
+    expect(serviceProvisioning).toContain('Get-FileHash');
+    expect(serviceProvisioning).toContain('Copy-Item -LiteralPath');
     expect(serviceProvisioning).toContain('installation-identity.dpapi');
     expect(serviceProvisioning).toContain("app\\.env");
     expect(packaging).toContain('OmniKesService.cs');
