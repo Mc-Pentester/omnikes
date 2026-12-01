@@ -4,6 +4,7 @@ do $$
 declare
   v_org jsonb;
   v_sub jsonb;
+  v_legacy jsonb;
   v_install public.license_installations%rowtype;
   v_id uuid;
   v_subscription_id uuid;
@@ -21,13 +22,37 @@ begin
 
   v_sub := public.license_operator_create_subscription(
     'ci.operator@example.test', v_id, 'OMNIKES_249', 'TRIAL',
-    'MONTHLY', now(), now() + interval '7 days', 3, false
+    null, now(), now() + interval '7 days', 3, false
   );
   v_subscription_id := (v_sub->>'id')::uuid;
 
-  if v_sub->>'planCode' <> 'OMNIKES_249' or v_sub->>'status' <> 'TRIAL' then
-    raise exception 'operator subscription provisioning returned wrong values';
+  if v_sub->>'planCode' <> 'OMNIKES_249' or v_sub->>'status' <> 'TRIAL'
+     or v_sub->>'billingInterval' is not null
+     or (v_sub->>'expiresAt')::timestamptz <>
+        (v_sub->>'startsAt')::timestamptz + interval '7 days' then
+    raise exception 'operator trial provisioning did not enforce exactly seven days';
   end if;
+
+  v_legacy := public.license_operator_create_subscription(
+    'ci.operator@example.test', v_id, 'OMNIKES_149', 'LEGACY',
+    null, now(), null, 2, false
+  );
+  if v_legacy->>'status' <> 'LEGACY'
+     or v_legacy->>'planCode' <> 'OMNIKES_149'
+     or v_legacy->>'expiresAt' is not null
+     or v_legacy->>'billingInterval' is not null then
+    raise exception 'legacy subscription is not perpetual Essentiel';
+  end if;
+
+  begin
+    perform public.license_operator_create_subscription(
+      'ci.operator@example.test', v_id, 'OMNIKES_249', 'TRIAL',
+      null, now(), now() + interval '30 days', 1, false
+    );
+    raise exception 'trial duration over seven days was accepted';
+  exception when invalid_parameter_value then
+    null;
+  end;
 
   v_status := public.license_operator_set_subscription_status(
     'ci.operator@example.test', v_subscription_id, 'SUSPENDED'
