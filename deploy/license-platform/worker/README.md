@@ -1,0 +1,102 @@
+# OmniKes central license API
+
+This Worker is a separate service. It is not part of the POS runtime and must not be deployed as part of a customer's local installation.
+
+## Current endpoints
+
+- `GET /health`: liveness response only; it does not prove database connectivity.
+- `POST /v1/activations`: redeem a one-time activation code, register an installation using the atomic database function, and return an Ed25519-signed license.
+- `POST /v1/installations/{installationId}/heartbeat`: refresh the signed license if the installation and subscription remain active.
+- `POST /operator/activation-codes`: issue a one-time code for an existing central organization. Requires the operator bearer token.
+
+The operator code endpoint currently assumes the organization and subscription have already been provisioned directly in the central Supabase database by an authorized operator. A full operator dashboard, organization/subscription provisioning endpoints, installation listing and revocation UI are not implemented yet.
+
+## Provision a dedicated Supabase project
+
+1. Create a new Supabase project used only for OmniKes licensing. Do not reuse a customer's POS database.
+2. Apply migrations in order:
+   - `supabase/migrations/20261201000000_central_license_schema.sql`
+   - `supabase/migrations/20261201001000_license_api_atomic_functions.sql`
+3. Keep the project URL and service-role key private. Never put the service-role key in the website or Windows client.
+4. Configure database backups/exports and test a restore before onboarding paying customers.
+
+## Generate the Ed25519 signing key
+
+Generate a private key in a secure workstation or secret-management environment. Do not commit either key.
+
+```sh
+openssl genpkey -algorithm ED25519 -out license-ed25519-private.pem
+openssl pkey -in license-ed25519-private.pem -outform DER | tail -c 48 | base64
+openssl pkey -in license-ed25519-private.pem -pubout -out license-ed25519-public.pem
+```
+
+The base64 output from the second command is the PKCS#8 private-key material expected by `LICENSE_ED25519_PRIVATE_KEY_PKCS8`. Keep the PEM private key offline as a protected backup. The public key must later be embedded in the Windows application for local signature verification; that client integration has not yet been implemented.
+
+## Configure and deploy the Worker
+
+From this directory:
+
+```sh
+npm install
+npx wrangler secret put SUPABASE_URL
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put PLATFORM_OPERATOR_TOKEN
+npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8
+npm run deploy
+```
+
+Set `ALLOWED_ORIGIN` in `wrangler.toml` to the exact trusted browser origin before deployment. For a custom domain, add a Worker route/custom domain in Cloudflare and update the license issuer in `src/index.ts` to that stable HTTPS origin before issuing production licenses.
+
+The operator token must be long, random, stored in a password manager and rotated if exposed. This initial bearer-token mechanism is a temporary bootstrap control, not a substitute for the final operator identity/role system with MFA.
+
+## API examples
+
+Activation request:
+
+```json
+{
+  "activationCode": "ONE-TIME-CODE-FROM-OPERATOR",
+  "installationId": "stable-random-installation-id",
+  "fingerprint": "installation-specific-random-secret-or-fingerprint",
+  "appVersion": "1.0.0"
+}
+```
+
+Heartbeat request:
+
+```json
+{}
+```
+
+Operator code issuance:
+
+```json
+{
+  "organizationId": "central-organization-uuid",
+  "expiresAt": "2027-01-01T00:00:00Z",
+  "operatorId": "platform-operator-id"
+}
+```
+
+The activation code is returned once. Only its SHA-256 hash is stored centrally.
+
+## Security and rollout limitations
+
+- The private key is used only in the Worker; the client receives signed claims, never the signing key.
+- The service-role key is server-side only.
+- Database tables have RLS enabled and deny direct access to `anon` and `authenticated`.
+- The activation and heartbeat database operations run in PostgreSQL functions to keep activation checks and installation registration transactional.
+- The current Worker does not yet include request-rate limiting, robust operator account/MFA authentication, full customer/subscription provisioning, operator revoke/list endpoints, alerting or automated backup verification.
+- The Windows POS application does not yet verify these signatures or enforce the seven-day offline allowance. Do not treat an API response as effective license enforcement until that client work and tests are complete.
+- A heartbeat outage must never block checkout. Local license verification and offline policy must be implemented and tested before production activation is enabled.
+- The API currently maps a generic set of capabilities by plan. Replace this with the authoritative plan-entitlement mapping before customer launch.
+
+## Local checks
+
+```sh
+npm ci
+npm run typecheck
+npm run dev
+```
+
+Do not store production secrets in `.dev.vars` in Git. Use a local ignored file only for isolated development credentials.
