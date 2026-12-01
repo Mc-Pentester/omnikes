@@ -68,7 +68,9 @@ contains the local PostgreSQL credential.
 The service starts automatically with delayed startup, depends on the local
 PostgreSQL service, and has SCM recovery actions. Its cache, temporary restore
 files, logs and database backups are stored in service-protected
-`%ProgramData%\OmniKes` directories. The server retains its existing default
+`%ProgramData%\OmniKes` directories. Existing backups in the former
+`app\.omnikes\backups` location are copied into ProgramData during upgrade;
+the originals are left untouched. The server retains its existing default
 LAN binding for optional networked POS terminals; the desktop WebView2 client
 connects through `127.0.0.1`. Existing per-user cache files are left untouched.
 
