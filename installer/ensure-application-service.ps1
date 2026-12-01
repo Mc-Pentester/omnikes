@@ -116,7 +116,7 @@ do {
 } while ((Get-Date) -lt $healthDeadline)
 
 if (-not $healthReady) {
-  throw "OmniKes application service did not become healthy within 90 seconds. Review $dataRoot\\logs\\application-service.log."
+  throw "OmniKes application service did not become healthy within 90 seconds. Review $dataRoot\logs\application-service.log."
 }
 
 Write-Host 'OmniKes dedicated application service registered, secured, and healthy.'
