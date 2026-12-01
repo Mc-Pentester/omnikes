@@ -93,7 +93,7 @@ Free hosting can be used for an initial cohort, but it is not an availability gu
 ## Rollout sequence
 
 1. **Code complete in PR:** central schema/migrations, Worker activation/heartbeat and operator APIs, signed-license verification/offline enforcement, and Windows service isolation.
-2. **Next code work:** add public API rate limits and abuse monitoring, clock-rollback resistance, and broader client security regression tests. The operator API now verifies Cloudflare Access JWTs; subscription creation enforces seven-day trials and perpetual LEGACY rules.
+2. **Next code work:** add abuse monitoring, clock-rollback resistance, and broader client security regression tests. Public activation/heartbeat endpoints now have approximate per-location Cloudflare rate limits that fail closed when unavailable. The operator API verifies Cloudflare Access JWTs; subscription creation enforces seven-day trials and perpetual LEGACY rules.
 3. **Portal work:** build a graphical operator portal on top of the operator APIs; current code exposes APIs only.
 4. **Deployment work:** create the isolated Supabase project, configure Cloudflare Access/MFA and Worker secrets, publish the API on a stable HTTPS domain, and generate production signing keys.
 5. Run the full Windows installer lifecycle workflow, deploy to a closed pilot, verify backup/restore and monitoring, then onboard paying customers gradually.
