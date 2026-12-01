@@ -96,4 +96,27 @@ if ($service.Status -ne 'Running') {
   $service.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(30))
 }
 $service.Close()
-Write-Host 'OmniKes dedicated application service registered, secured, and running.'
+
+# A Running SCM state only confirms that the host process started. Wait for
+# the real Next.js health endpoint before allowing setup to report success.
+$appPort = (Get-Content -LiteralPath (Join-Path $dataRoot 'app-port.txt') -Raw).Trim()
+$healthUrl = "http://127.0.0.1:$appPort/api/health"
+$healthDeadline = (Get-Date).AddSeconds(90)
+$healthReady = $false
+do {
+  try {
+    $health = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 3
+    $healthBody = $health.Content | ConvertFrom-Json
+    if ($health.StatusCode -eq 200 -and $healthBody.application -eq 'OmniKes') {
+      $healthReady = $true
+      break
+    }
+  } catch {}
+  Start-Sleep -Seconds 1
+} while ((Get-Date) -lt $healthDeadline)
+
+if (-not $healthReady) {
+  throw "OmniKes application service did not become healthy within 90 seconds. Review $dataRoot\\logs\\application-service.log."
+}
+
+Write-Host 'OmniKes dedicated application service registered, secured, and healthy.'
