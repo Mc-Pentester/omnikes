@@ -34,6 +34,19 @@ Cloudflare location, so they are an abuse-control layer rather than a strict
 global quota. A strict cross-location limit would require a Durable Object or
 another centralized counter.
 
+### Operator portal
+
+The administration UI is served by the Worker itself at `/operator/`; it does
+not depend on GitHub Pages or a second frontend host. It provides organization
+creation, subscription issuance/status changes, activation-code issuance,
+installation listing/revocation, dashboard counters and recent audit events.
+Every page and API request is independently checked against a signed Cloudflare
+Access JWT and the `PLATFORM_OPERATOR_EMAILS` allowlist. Configure a Cloudflare
+Access application covering `/operator/*` (and the bare `/operator` path if
+you want it redirected) and enforce MFA in the Access policy. The identity
+provider must provision the operator's email; the Worker does not create
+identity-provider accounts.
+
 ### Operator authentication
 
 Every `/operator/*` request must carry a Cloudflare Access `Cf-Access-Jwt-Assertion`. The Worker downloads the Access JWKS from the configured team domain, verifies the RS256 signature, issuer, application audience, subject and token time claims, then checks the verified JWT email against `PLATFORM_OPERATOR_EMAILS`. The legacy `cf-access-authenticated-user-email` header is ignored; a caller cannot gain access by spoofing it. If the JWT, key endpoint, issuer or audience configuration is missing or invalid, access fails closed.
