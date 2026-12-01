@@ -59,6 +59,7 @@ begin
   select * into v_subscription
     from public.license_subscriptions
    where organization_id = v_installation.organization_id
+     and starts_at <= now()
    order by created_at desc, id desc
    limit 1
    for share;
