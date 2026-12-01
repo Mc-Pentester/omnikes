@@ -39,6 +39,7 @@ Source: "..\dist\windows\installer\*"; DestDir: "{app}\installer"; Flags: recurs
 Source: "..\installer\uninstall-runtime.ps1"; DestDir: "{app}\installer"; Flags: ignoreversion
 Source: "..\installer\prepare-upgrade.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\installer\ensure-license-identity.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "..\installer\ensure-application-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
 Name: "{commonappdata}\OmniKes"
@@ -146,6 +147,7 @@ var
   WebView2Installer: string;
   PowerShellExe: string;
   IdentityScript: string;
+  ServiceScript: string;
 begin
   if CurStep = ssInstall then
     RecordLicenseAcceptance();
@@ -176,6 +178,15 @@ begin
       RaiseException('Impossible de créer l’identité d’installation sécurisée OmniKès.');
     if ResultCode <> 0 then
       RaiseException('La protection de l’identité d’installation OmniKès a échoué (code ' + IntToStr(ResultCode) + ').');
+
+    ExtractTemporaryFile('ensure-application-service.ps1');
+    ServiceScript := ExpandConstant('{tmp}\ensure-application-service.ps1');
+    if not Exec(PowerShellExe,
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ServiceScript + '" -InstallRoot "' + ExpandConstant('{app}') + '" -ProgramDataDir "' + ExpandConstant('{commonappdata}') + '"',
+      ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('Impossible de configurer le service applicatif sécurisé OmniKès.');
+    if ResultCode <> 0 then
+      RaiseException('La configuration du service applicatif OmniKès a échoué (code ' + IntToStr(ResultCode) + ').');
 
     WebView2Installer := ExpandConstant('{app}\installer\MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
     if not FileExists(WebView2Installer) then
