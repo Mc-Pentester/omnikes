@@ -1,11 +1,19 @@
 import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements.ts";
 
+interface RateLimitBinding {
+  limit(options: { key: string; delta?: number }): Promise<{ success: boolean }>;
+}
+
 export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   PLATFORM_OPERATOR_EMAILS: string;
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
+  ACTIVATION_IP_RATE_LIMITER: RateLimitBinding;
+  ACTIVATION_CODE_RATE_LIMITER: RateLimitBinding;
+  HEARTBEAT_IP_RATE_LIMITER: RateLimitBinding;
+  HEARTBEAT_INSTALLATION_RATE_LIMITER: RateLimitBinding;
   LICENSE_ED25519_PRIVATE_KEY_PKCS8: string;
   ALLOWED_ORIGIN?: string;
 }
@@ -60,6 +68,28 @@ const fromB64 = (value: string) => {
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function enforceRateLimit(
+  binding: RateLimitBinding | undefined,
+  key: string,
+  origin: string,
+): Promise<Response | null> {
+  if (!binding || typeof binding.limit !== "function") {
+    return json({ error: "RATE_LIMITER_UNAVAILABLE" }, 503, origin);
+  }
+  try {
+    const result = await binding.limit({ key });
+    return result.success ? null : json({ error: "RATE_LIMIT_EXCEEDED" }, 429, origin);
+  } catch {
+    // Public license endpoints fail closed if their configured limiter is down.
+    return json({ error: "RATE_LIMITER_UNAVAILABLE" }, 503, origin);
+  }
+}
+
+function clientIp(request: Request): string {
+  const value = request.headers.get("cf-connecting-ip")?.trim() ?? "";
+  return value.length > 0 && value.length <= 128 ? value : "unknown";
 }
 
 async function signLicense(env: Env, record: LicenseRecord) {
@@ -283,6 +313,13 @@ export default {
       }
 
       if (request.method === "POST" && url.pathname === "/v1/activations") {
+        const ipLimit = await enforceRateLimit(
+          env.ACTIVATION_IP_RATE_LIMITER,
+          await sha256("activation-ip|" + clientIp(request)),
+          allowedOrigin,
+        );
+        if (ipLimit) return ipLimit;
+
         const body = await readObject(request);
         const code = typeof body?.activationCode === "string" ? body.activationCode.trim() : "";
         const installationId = typeof body?.installationId === "string" ? body.installationId.trim() : "";
@@ -296,8 +333,16 @@ export default {
             !/^[A-Za-z0-9_-]{40,100}$/.test(installationSecret)) {
           return json({ error: "INVALID_ACTIVATION_REQUEST" }, 400, allowedOrigin);
         }
+        const codeHash = await sha256(code);
+        const codeLimit = await enforceRateLimit(
+          env.ACTIVATION_CODE_RATE_LIMITER,
+          codeHash,
+          allowedOrigin,
+        );
+        if (codeLimit) return codeLimit;
+
         const record = await supabaseRpc<LicenseRecord>(env, "license_activate_installation", {
-          p_code_hash: await sha256(code),
+          p_code_hash: codeHash,
           p_installation_key: installationId,
           p_fingerprint_hash: await sha256(fingerprint),
           p_installation_secret_hash: await sha256(installationSecret),
@@ -309,6 +354,19 @@ export default {
 
       const heartbeat = url.pathname.match(/^\/v1\/installations\/([A-Za-z0-9-]{20,80})\/heartbeat$/);
       if (request.method === "POST" && heartbeat) {
+        const ipLimit = await enforceRateLimit(
+          env.HEARTBEAT_IP_RATE_LIMITER,
+          await sha256("heartbeat-ip|" + clientIp(request)),
+          allowedOrigin,
+        );
+        if (ipLimit) return ipLimit;
+        const installationLimit = await enforceRateLimit(
+          env.HEARTBEAT_INSTALLATION_RATE_LIMITER,
+          await sha256("heartbeat-installation|" + heartbeat[1]),
+          allowedOrigin,
+        );
+        if (installationLimit) return installationLimit;
+
         const body = await readObject(request);
         const installationSecret = typeof body?.installationSecret === "string"
           ? body.installationSecret.trim() : "";
