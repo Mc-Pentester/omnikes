@@ -105,7 +105,10 @@ describe('central signed license cache', () => {
 
   it('fails closed when the cached license signature is invalid', async () => {
     const token = await createToken();
-    const tampered = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A');
+    const [payload, signature] = token.split('.');
+    const corruptedSignature = Buffer.from(signature, 'base64url');
+    corruptedSignature[0] ^= 1;
+    const tampered = payload + '.' + corruptedSignature.toString('base64url');
     const snapshot = await getEffectiveSubscriptionSnapshot(organization(tampered, installationId));
     expect(snapshot.subscriptionStatus).toBe('EXPIRED');
     expect(snapshot.subscriptionPlan).toBeNull();
