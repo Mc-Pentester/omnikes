@@ -390,8 +390,11 @@ export default {
             return json({ error: "INVALID_SUBSCRIPTION_REQUEST" }, 400, allowedOrigin);
           }
           expiresAt = new Date(Date.parse(startsAt) + 7 * 86400 * 1000).toISOString();
+          if (Date.parse(expiresAt) <= Date.now()) {
+            return json({ error: "INVALID_SUBSCRIPTION_REQUEST" }, 400, allowedOrigin);
+          }
         } else if (status === "ACTIVE") {
-          if (planCode === "FREE" || interval === null || expiresAt === null) {
+          if (planCode === "FREE" || interval === null || expiresAt === null || Date.parse(expiresAt) <= Date.now()) {
             return json({ error: "INVALID_SUBSCRIPTION_REQUEST" }, 400, allowedOrigin);
           }
         } else if (status === "FREE") {
