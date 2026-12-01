@@ -345,7 +345,7 @@ begin
      or p_status not in ('TRIAL','ACTIVE','FREE','LEGACY')
      or (p_billing_interval is not null and p_billing_interval not in ('MONTHLY','ANNUAL'))
      or p_starts_at is null
-     or (p_status in ('ACTIVE','TRIAL') and v_expires_at is null)
+     or (p_status in ('ACTIVE','TRIAL') and (v_expires_at is null or v_expires_at <= now()))
      or (v_expires_at is not null and v_expires_at <= p_starts_at)
      or (p_status = 'TRIAL' and (
        p_plan_code <> 'OMNIKES_249'
