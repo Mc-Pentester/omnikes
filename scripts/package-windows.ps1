@@ -267,7 +267,7 @@ $licenseConfig = [ordered]@{
 [System.IO.File]::WriteAllText(
   (Join-Path $installer "license-platform-config.json"),
   $licenseConfig,
-  (New-Object System.Text.UTF8Encoding($false))
+  (New-Object System.Text.UTF8Encoding -ArgumentList $false)
 )
 
 # Bundle the WebView2 WinForms SDK and Evergreen Standalone Runtime for offline PCs.
