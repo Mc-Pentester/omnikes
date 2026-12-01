@@ -126,6 +126,7 @@ async function verifyLicenseToken(
   token: string,
   organizationId: string,
   expectedInstallationId: string,
+  allowExpired = false,
 ): Promise<LicenseClaims> {
   const configuration = getCentralConfiguration();
   if (!configuration) throw new CentralLicenseError('CENTRAL_LICENSE_NOT_CONFIGURED', 503);
@@ -176,7 +177,7 @@ async function verifyLicenseToken(
       !Number.isInteger(claims.exp) ||
       !Number.isInteger(claims.offlineUntil) ||
       claims.iat > now + 300 ||
-      claims.exp <= now ||
+      (!allowExpired && claims.exp <= now) ||
       claims.offlineUntil <= claims.iat ||
       claims.offlineUntil > claims.exp ||
       !Array.isArray(claims.capabilities) ||
@@ -352,9 +353,13 @@ export async function getEffectiveSubscriptionSnapshot(
       organization.centralLicenseToken,
       organization.id,
       identity.installationId,
+      true,
     );
     const now = Math.floor(Date.now() / 1000);
-    const status = now > claims.offlineUntil ? 'EXPIRED' : claims.status;
+    const status = claims.mode === 'FULL' &&
+      (now > claims.offlineUntil || now > claims.exp)
+      ? 'EXPIRED'
+      : claims.status;
     return {
       subscriptionStatus: status,
       subscriptionPlan: claims.plan === 'FREE' ? null : claims.plan,
