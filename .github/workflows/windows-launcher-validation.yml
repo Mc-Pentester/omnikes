@@ -42,10 +42,15 @@ jobs:
           $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           if (-not (Test-Path $csc)) { throw "The Windows .NET Framework C# compiler is unavailable." }
           $out = Join-Path $env:RUNNER_TEMP "omnikes.exe"
-          $arguments = @('/nologo', '/target:winexe', '/optimize+', "/out:$out", '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Security.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll', "/reference:$env:WEBVIEW2_LIB\Microsoft.Web.WebView2.WinForms.dll", "/reference:$env:WEBVIEW2_LIB\Microsoft.Web.WebView2.Core.dll", 'installer\OmniKesLauncher.cs')
+          $arguments = @('/nologo', '/target:winexe', '/optimize+', "/out:$out", '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Security.dll', '/reference:System.ServiceProcess.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll', "/reference:$env:WEBVIEW2_LIB\Microsoft.Web.WebView2.WinForms.dll", "/reference:$env:WEBVIEW2_LIB\Microsoft.Web.WebView2.Core.dll", 'installer\OmniKesLauncher.cs')
           & $csc @arguments
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path $out)) { throw "Native WebView2 launcher compilation failed." }
           Write-Host "Native launcher compilation: PASS ($out)"
+          $serviceOut = Join-Path $env:RUNNER_TEMP "OmniKesService.exe"
+          $serviceArguments = @('/nologo', '/target:exe', '/optimize+', "/out:$serviceOut", '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.ServiceProcess.dll', '/reference:System.Security.dll', 'installer\OmniKesService.cs')
+          & $csc @serviceArguments
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $serviceOut)) { throw "Dedicated application service compilation failed." }
+          Write-Host "Dedicated Windows service compilation: PASS ($serviceOut)"
 
       - name: Verify launcher is independent of inherited PATH and does not block hidden startup
         shell: powershell
@@ -62,15 +67,27 @@ jobs:
             if (-not $cs.Contains($key)) { throw "Native launcher does not isolate inherited environment variable $key." }
           }
           if (-not $cmd.Contains('ensure-postgres-service.ps1')) { throw "Launcher does not invoke the language-independent PostgreSQL recovery helper." }
-          if (-not $cs.Contains('ProtectedData.Unprotect')) { throw "Native launcher does not decrypt the protected installation identity." }
-          if (-not $cs.Contains('DataProtectionScope.LocalMachine')) { throw "Native launcher does not use machine-scoped DPAPI." }
+          if ($cs.Contains('ProtectedData.Unprotect') -or $cs.Contains('OMNIKES_INSTALLATION_SECRET')) { throw "Native launcher must never read or transmit the installation secret." }
+          if (-not $cs.Contains('ServiceController') -or -not $cs.Contains('OmniKesApplication')) { throw "Native launcher does not start the dedicated Windows application service." }
+          $serviceHost = Get-Content installer\OmniKesService.cs -Raw
+          if (-not $serviceHost.Contains('ProtectedData.Unprotect')) { throw "Dedicated service does not decrypt the protected installation identity." }
+          if (-not $serviceHost.Contains('DataProtectionScope.LocalMachine')) { throw "Dedicated service does not use machine-scoped DPAPI." }
           foreach ($key in @('OMNIKES_INSTALLATION_ID', 'OMNIKES_INSTALLATION_FINGERPRINT', 'OMNIKES_INSTALLATION_SECRET')) {
-            if (-not $cs.Contains($key)) { throw "Native launcher does not pass $key to the local server process." }
+            if (-not $serviceHost.Contains($key)) { throw "Dedicated service does not provide $key to its Node child process." }
           }
+          $serviceProvisioning = Get-Content installer\ensure-application-service.ps1 -Raw
+          foreach ($key in @('NT SERVICE\OmniKesApplication', 'OmniKesPostgreSQL', 'RPWP', 'installation-identity.dpapi', 'app\.env')) {
+            if (-not $serviceProvisioning.Contains($key)) { throw "Service provisioning is missing security/lifecycle contract: $key" }
+          }
+          $serviceTokens = $null
+          $serviceParseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'installer\ensure-application-service.ps1'), [ref]$serviceTokens, [ref]$serviceParseErrors) | Out-Null
+          if ($serviceParseErrors.Count -gt 0) { throw "Application service provisioning script has syntax errors: $($serviceParseErrors -join '; ')" }
           $identityPath = 'installer\ensure-license-identity.ps1'
           $identity = Get-Content $identityPath -Raw
           if (-not $identity.Contains('ProtectedData]::Protect')) { throw "Installer does not protect the installation identity with DPAPI." }
           if (-not $identity.Contains('icacls.exe')) { throw "Installer does not restrict access to the protected installation identity." }
+          if ($identity.Contains('S-1-5-32-545')) { throw "Standard Windows users must not receive ACL access to the installation identity." }
           if (-not $iss.Contains('ensure-license-identity.ps1')) { throw "Installer does not provision the protected installation identity." }
           $packageScript = Get-Content scripts\package-windows.ps1 -Raw
           if (-not $packageScript.Contains('OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI')) { throw "Windows packaging does not accept the central license public key." }
