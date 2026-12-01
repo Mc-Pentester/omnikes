@@ -374,7 +374,7 @@ internal sealed class OmniKesWindow : Form
 
         Task finished = await Task.WhenAny(navigation.Task, Task.Delay(30000));
         if (finished != navigation.Task)
-            throw new TimeoutException("Le chargement de l’interface OmniKès a dépassé 30 secondes.");
+            throw new System.TimeoutException("Le chargement de l’interface OmniKès a dépassé 30 secondes.");
         if (!navigation.Task.Result)
             throw new InvalidOperationException("Le navigateur intégré n’a pas pu charger l’interface OmniKès.");
     }
