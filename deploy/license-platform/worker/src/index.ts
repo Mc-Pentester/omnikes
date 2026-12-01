@@ -7,6 +7,8 @@ export interface Env {
 }
 
 type LicenseRecord = {
+  blocked?: boolean;
+  reason?: string;
   installationId: string;
   organizationId: string;
   subscriptionId: string;
@@ -164,6 +166,9 @@ export default {
         const record = await supabaseRpc(env, "license_get_heartbeat", {
           p_installation_key: heartbeat[1],
         }) as LicenseRecord;
+        if (record.blocked) {
+          return json({ error: record.reason ?? "LICENSE_NOT_ACTIVE" }, 403, allowedOrigin);
+        }
         const signed = await signLicense(env, record);
         return json({ license: signed.token, claims: signed.claims }, 200, allowedOrigin);
       }
@@ -216,7 +221,8 @@ export default {
       const known = [
         "ACTIVATION_CODE_INVALID", "SUBSCRIPTION_NOT_ACTIVE",
         "INSTALLATION_LIMIT_REACHED", "INSTALLATION_NOT_ACTIVE",
-        "INSTALLATION_ID_CONFLICT", "INVALID_ACTIVATION_REQUEST",
+        "INSTALLATION_ID_CONFLICT", "ACTIVATION_CODE_ALREADY_REDEEMED",
+        "INSTALLATION_NOT_FOUND", "INVALID_ACTIVATION_REQUEST",
       ];
       const code = known.find((item) => message.includes(item));
       return json({ error: code ?? "LICENSE_SERVICE_UNAVAILABLE" }, code ? 403 : 503, allowedOrigin);
