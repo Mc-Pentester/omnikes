@@ -8,8 +8,10 @@ declare
   v_subscription uuid;
   v_code_hash text;
   v_second_code_hash text;
+  v_third_code_hash text;
   v_fingerprint text;
   v_second_fingerprint text;
+  v_third_fingerprint text;
   v_secret_hash text;
   v_first jsonb;
   v_retry jsonb;
@@ -166,7 +168,40 @@ begin
   if v_event_count <> 1 then
     raise exception 'EXPIRED_HEARTBEAT_READ_EXPORT_AUDIT_NOT_PERSISTED';
   end if;
+
+  -- A newer suspended subscription must override an older expired/active row
+  -- consistently for both activation and heartbeat.
+  insert into public.license_subscriptions (
+    organization_id, status, plan_code, billing_interval, starts_at,
+    expires_at, max_installations, operator_override
+  ) values (
+    v_org, 'SUSPENDED', 'OMNIKES_149', null, now(), null, 2, false
+  );
+
+  v_third_code_hash := encode(digest('ci-activation-code-after-suspension', 'sha256'), 'hex');
+  v_third_fingerprint := encode(digest('ci-installation-fingerprint-after-suspension', 'sha256'), 'hex');
+  perform public.license_issue_activation_code(
+    v_third_code_hash, v_org, now() + interval '1 day', 'ci-test'
+  );
+
+  v_heartbeat := public.license_get_heartbeat(v_installation_key, v_secret_hash);
+  if v_heartbeat->>'subscriptionStatus' is distinct from 'SUSPENDED' then
+    raise exception 'HEARTBEAT_DID_NOT_SELECT_LATEST_SUSPENDED_SUBSCRIPTION';
+  end if;
+
+  v_error := null;
+  begin
+    perform public.license_activate_installation(
+      v_third_code_hash, 'test-installation-00000003', v_third_fingerprint,
+      encode(digest('ci-installation-secret-three', 'sha256'), 'hex'), 'ci-test'
+    );
+  exception when others then
+    v_error := sqlerrm;
+  end;
+  if v_error is distinct from 'SUBSCRIPTION_NOT_ACTIVE' then
+    raise exception 'ACTIVATION_IGNORED_LATEST_SUSPENDED_SUBSCRIPTION: %', coalesce(v_error, 'no error');
+  end if;
 end;
-$$;
+$;
 
 rollback;
