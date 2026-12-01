@@ -231,6 +231,6 @@ begin
     raise exception 'LEGACY_ACTIVATION_WAS_NOT_ALLOWED';
   end if;
 end;
-$;
+$$;
 
 rollback;
