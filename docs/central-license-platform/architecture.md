@@ -28,7 +28,7 @@ The central database owns only commercial/licensing metadata:
 
 - organizations: central customer identity and stable organization key;
 - subscriptions: plan, status, effective dates, billing interval and installation allowance;
-- installations: stable installation ID, organization, fingerprint hash, application version, status, first activation and last successful sync;
+- installations: stable installation ID, organization, fingerprint hash, per-installation secret hash, application version, status, first activation and last successful sync;
 - activation_codes: one-time code hash, organization, expiry and redemption state;
 - license_events: append-only audit events for activation, renewal, suspension and revocation.
 
@@ -40,10 +40,26 @@ No local user password, session token, customer record, sale, inventory item or 
 - Keep the private signing key only in the hosting provider's secret store; never commit it or include it in the Windows installer.
 - Embed only the public verification key in the Windows application.
 - Claims must include license ID, organization ID, installation ID, plan, granted capabilities, issued-at, expires-at and offline-until timestamps.
-- Bind each license to the installation ID. Do not use a hardware serial number as the sole identity.
-- Reject malformed, expired, wrong-installation or invalid-signature licenses.
+- Bind each license to the installation ID and require a separate cryptographically random installation secret for every heartbeat. Do not use a hardware serial number as the sole identity.
+- Send the installation secret only in the HTTPS request body; store only its SHA-256 hash and never place it in a URL or logs.
+- Reject malformed, expired, wrong-installation, wrong-secret or invalid-signature licenses.
 - Protect activation and heartbeat endpoints with rate limits and request validation.
-- Store only hashes of activation codes and installation fingerprints.
+- Store only hashes of activation codes, installation fingerprints and installation secrets.
+
+## Entitlement mapping
+
+The Worker mirrors `src/services/subscription-entitlement.service.ts` and signs the same capability identifiers:
+
+- Essentiel (`OMNIKES_149`): level 1 — POS sales, core inventory and data reading.
+- Professionnel (`OMNIKES_249`): levels 1–2 — adds transfers, purchasing, customer credit, advanced reports, multiple stores, automated backups and data export.
+- Entreprise (`OMNIKES_299`): levels 1–3 — adds consolidated analytics and centralized catalog.
+- Trial: Professionnel capabilities for the valid seven-day trial.
+- Platform-granted `FREE`: all currently registered capabilities, subject to its optional expiry.
+- `LEGACY`: perpetual Essentiel capabilities for grandfathered installations.
+- Expired, cancelled, suspended or unprovisioned subscription: `data.read` and `data.export` only.
+- Unknown active plan: no capabilities (fail closed).
+
+The signed token also carries `offlineCapabilities` for read/export. The Windows client must switch to that fallback after the seven-day offline allowance or subscription expiry; server-side signing alone does not enforce local access.
 
 ## API contract (target)
 
