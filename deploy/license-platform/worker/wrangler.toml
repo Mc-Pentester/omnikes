@@ -5,3 +5,33 @@ workers_dev = false
 
 [vars]
 ALLOWED_ORIGIN = "https://mc-pentester.github.io"
+
+# Public activation endpoints: conservative per-IP and per-code limits.
+[[ratelimits]]
+name = "ACTIVATION_IP_RATE_LIMITER"
+namespace_id = "194001"
+[ratelimits.simple]
+limit = 20
+period = 60
+
+[[ratelimits]]
+name = "ACTIVATION_CODE_RATE_LIMITER"
+namespace_id = "194002"
+[ratelimits.simple]
+limit = 5
+period = 60
+
+# Heartbeats are normally daily; these limits allow temporary retry bursts.
+[[ratelimits]]
+name = "HEARTBEAT_IP_RATE_LIMITER"
+namespace_id = "194003"
+[ratelimits.simple]
+limit = 120
+period = 60
+
+[[ratelimits]]
+name = "HEARTBEAT_INSTALLATION_RATE_LIMITER"
+namespace_id = "194004"
+[ratelimits.simple]
+limit = 30
+period = 60
