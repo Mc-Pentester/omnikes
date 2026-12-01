@@ -48,28 +48,49 @@ export default function AdministrationLicensePage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  const fetchStatus = useCallback(async () => {
+  const fetchStatus = useCallback(async (): Promise<LicenseStatus> => {
+    const response = await fetch('/api/license/status', { cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Impossible de consulter la licence.');
+    return data as LicenseStatus;
+  }, []);
+
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
     try {
-      const response = await fetch('/api/license/status', { cache: 'no-store' });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Impossible de consulter la licence.');
-      setStatus(data as LicenseStatus);
+      setStatus(await fetchStatus());
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de consulter la licence.');
     } finally {
       setLoading(false);
     }
-  }, []);
-
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
-    await fetchStatus();
   }, [fetchStatus]);
 
   useEffect(() => {
     if (authLoading || !user) return;
-    void fetchStatus();
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const nextStatus = await fetchStatus();
+        if (!cancelled) {
+          setStatus(nextStatus);
+          setError('');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Impossible de consulter la licence.');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
   }, [authLoading, user, fetchStatus]);
 
   const activate = async (event: FormEvent) => {
