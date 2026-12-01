@@ -18,6 +18,7 @@ The operator code endpoint currently assumes the organization and subscription h
    - `supabase/migrations/20261201000000_central_license_schema.sql`
    - `supabase/migrations/20261201001000_license_api_atomic_functions.sql`
    - `supabase/migrations/20261201002000_harden_activation_concurrency_and_heartbeat.sql`
+   - `supabase/migrations/20261201003000_bind_installations_to_secret.sql`
 3. Keep the project URL and service-role key private. Never put the service-role key in the website or Windows client.
 4. Configure database backups/exports and test a restore before onboarding paying customers.
 
@@ -58,7 +59,8 @@ Activation request:
 {
   "activationCode": "ONE-TIME-CODE-FROM-OPERATOR",
   "installationId": "stable-random-installation-id",
-  "fingerprint": "installation-specific-random-secret-or-fingerprint",
+  "fingerprint": "stable-installation-fingerprint",
+  "installationSecret": "random-43-character-base64url-secret-generated-and-stored-by-client",
   "appVersion": "1.0.0"
 }
 ```
@@ -66,8 +68,12 @@ Activation request:
 Heartbeat request:
 
 ```json
-{}
+{
+  "installationSecret": "the-same-random-secret-generated-at-activation"
+}
 ```
+
+The Windows client must generate a cryptographically random per-installation secret, persist it securely, and send it in the heartbeat body. The API stores only its SHA-256 hash; it is never placed in the URL or returned by the server.
 
 Operator code issuance:
 
@@ -88,6 +94,7 @@ The activation code is returned once. Only its SHA-256 hash is stored centrally.
 - Database tables have RLS enabled and deny direct access to `anon` and `authenticated`.
 - The activation and heartbeat database operations run in PostgreSQL functions to keep activation checks and installation registration transactional.
 - The hardening migration serializes new registrations per organization, permits safe retries of the same redeemed activation code by the same installation, rejects reuse by another installation, and records blocked heartbeat outcomes without rolling back their audit events.
+- Heartbeats require a random per-installation secret. Only its SHA-256 hash is stored centrally; the secret must be persisted securely by the Windows client and must never be sent in a URL.
 - The current Worker does not yet include request-rate limiting, robust operator account/MFA authentication, full customer/subscription provisioning, operator revoke/list endpoints, alerting or automated backup verification.
 - The Windows POS application does not yet verify these signatures or enforce the seven-day offline allowance. Do not treat an API response as effective license enforcement until that client work and tests are complete.
 - A heartbeat outage must never block checkout. Local license verification and offline policy must be implemented and tested before production activation is enabled.
