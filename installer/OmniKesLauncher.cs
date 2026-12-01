@@ -138,7 +138,7 @@ internal sealed class OmniKesApplicationContext : ApplicationContext
         byte[] protectedBytes = File.ReadAllBytes(identityPath);
         byte[] plainBytes = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.LocalMachine);
         string[] lines = Encoding.UTF8.GetString(plainBytes).Split(
-            new char[] { '\\r', '\\n' },
+            new char[] { '\r', '\n' },
             StringSplitOptions.RemoveEmptyEntries
         );
 
