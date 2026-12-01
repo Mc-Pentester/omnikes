@@ -94,6 +94,22 @@ begin
     raise exception 'INSTALLATION_QUOTA_NOT_ENFORCED: %', coalesce(v_error, 'no error');
   end if;
 
+  update public.license_subscriptions
+     set operator_override = true
+   where id = v_subscription;
+
+  perform public.license_activate_installation(
+    v_second_code_hash, 'test-installation-00000003', v_second_fingerprint,
+    encode(digest('ci-installation-secret-two', 'sha256'), 'hex'), 'ci-test'
+  );
+
+  select count(*) into v_event_count
+    from public.license_installations
+   where organization_id = v_org and status = 'ACTIVE';
+  if v_event_count <> 2 then
+    raise exception 'OPERATOR_INSTALLATION_OVERRIDE_NOT_HONORED';
+  end if;
+
   v_error := null;
   begin
     perform public.license_get_heartbeat(
