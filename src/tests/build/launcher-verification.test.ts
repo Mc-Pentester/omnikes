@@ -52,6 +52,10 @@ describe('Windows Launcher Verification', () => {
     expect(serviceHost).toContain('env["TEMP"] = env["OMNIKES_TEMP_DIR"]');
     expect(serviceHost).toContain('env["TMP"] = env["OMNIKES_TEMP_DIR"]');
     expect(serviceHost).toContain('OMNIKES_BACKUP_DIR');
+    expect(serviceHost).toContain('OMNIKES_LICENSE_STATE_DIR');
+    expect(serviceProvisioning).toContain("Join-Path $dataRoot 'license-state'");
+    expect(serviceHost).toContain('Directory.CreateDirectory(env["OMNIKES_LICENSE_STATE_DIR"])');
+    expect(serviceProvisioning).toContain('${serviceAccount}:(OI)(CI)(RX)');
     expect(serviceHost).toContain('PG_DUMP_PATH');
     expect(serviceHost).toContain('PG_RESTORE_PATH');
     expect(serviceProvisioning).toContain("Join-Path $dataRoot 'backups'");
