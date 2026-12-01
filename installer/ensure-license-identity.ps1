@@ -4,6 +4,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+Add-Type -AssemblyName System.Security
 
 if (-not $ProgramDataDir) { throw 'ProgramData directory is not available.' }
 
