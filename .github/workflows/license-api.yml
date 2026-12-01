@@ -72,6 +72,7 @@ jobs:
           psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261201001000_license_api_atomic_functions.sql
           psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261201002000_harden_activation_concurrency_and_heartbeat.sql
           psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261201003000_bind_installations_to_secret.sql
+          psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261201004000_atomic_activation_code_issuance.sql
       - name: Run activation and heartbeat regression tests
         env:
           PGPASSWORD: ci-license-password
