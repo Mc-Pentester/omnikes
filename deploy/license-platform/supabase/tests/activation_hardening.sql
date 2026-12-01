@@ -1,0 +1,110 @@
+-- Regression tests for activation idempotence, quota enforcement and
+-- persisted heartbeat-block audit records. Run only against an isolated test DB.
+begin;
+
+do $$
+declare
+  v_org uuid;
+  v_subscription uuid;
+  v_code_hash text;
+  v_second_code_hash text;
+  v_fingerprint text;
+  v_second_fingerprint text;
+  v_first jsonb;
+  v_retry jsonb;
+  v_heartbeat jsonb;
+  v_error text;
+  v_event_count integer;
+  v_installation_key text := 'test-installation-00000001';
+begin
+  insert into public.license_organizations (organization_key, display_name)
+  values ('ci-license-hardening-' || gen_random_uuid()::text, 'CI license hardening')
+  returning id into v_org;
+
+  insert into public.license_subscriptions (
+    organization_id, status, plan_code, max_installations
+  ) values (v_org, 'ACTIVE', 'OMNIKES_149', 1)
+  returning id into v_subscription;
+
+  v_code_hash := encode(digest('ci-activation-code-one', 'sha256'), 'hex');
+  v_second_code_hash := encode(digest('ci-activation-code-two', 'sha256'), 'hex');
+  v_fingerprint := encode(digest('ci-installation-fingerprint-one', 'sha256'), 'hex');
+  v_second_fingerprint := encode(digest('ci-installation-fingerprint-two', 'sha256'), 'hex');
+
+  insert into public.license_activation_codes (
+    code_hash, organization_id, expires_at, created_by_operator
+  ) values
+    (v_code_hash, v_org, now() + interval '1 day', 'ci-test'),
+    (v_second_code_hash, v_org, now() + interval '1 day', 'ci-test');
+
+  v_first := public.license_activate_installation(
+    v_code_hash, v_installation_key, v_fingerprint, 'ci-test'
+  );
+  v_retry := public.license_activate_installation(
+    v_code_hash, v_installation_key, v_fingerprint, 'ci-test'
+  );
+
+  if v_first->>'installationId' is distinct from v_retry->>'installationId'
+     or coalesce((v_retry->>'blocked')::boolean, true) then
+    raise exception 'IDEMPOTENT_ACTIVATION_RETRY_FAILED';
+  end if;
+
+  select count(*) into v_event_count
+    from public.license_events
+   where organization_id = v_org
+     and event_type = 'INSTALLATION_ACTIVATED';
+  if v_event_count <> 1 then
+    raise exception 'ACTIVATION_RETRY_CREATED_DUPLICATE_AUDIT_EVENTS';
+  end if;
+
+  v_error := null;
+  begin
+    perform public.license_activate_installation(
+      v_code_hash, 'test-installation-00000002', v_second_fingerprint, 'ci-test'
+    );
+  exception when others then
+    v_error := sqlerrm;
+  end;
+  if v_error is distinct from 'ACTIVATION_CODE_ALREADY_REDEEMED' then
+    raise exception 'REDEEMED_CODE_REUSE_NOT_REJECTED: %', coalesce(v_error, 'no error');
+  end if;
+
+  v_error := null;
+  begin
+    perform public.license_activate_installation(
+      v_second_code_hash, 'test-installation-00000003', v_second_fingerprint, 'ci-test'
+    );
+  exception when others then
+    v_error := sqlerrm;
+  end;
+  if v_error is distinct from 'INSTALLATION_LIMIT_REACHED' then
+    raise exception 'INSTALLATION_QUOTA_NOT_ENFORCED: %', coalesce(v_error, 'no error');
+  end if;
+
+  v_heartbeat := public.license_get_heartbeat(v_installation_key);
+  if coalesce((v_heartbeat->>'blocked')::boolean, true) then
+    raise exception 'ACTIVE_HEARTBEAT_UNEXPECTEDLY_BLOCKED';
+  end if;
+
+  update public.license_subscriptions
+     set status = 'SUSPENDED'
+   where id = v_subscription;
+
+  v_heartbeat := public.license_get_heartbeat(v_installation_key);
+  if coalesce((v_heartbeat->>'blocked')::boolean, false)
+     or v_heartbeat->>'reason' is distinct from 'SUBSCRIPTION_NOT_ACTIVE' then
+    raise exception 'SUSPENDED_SUBSCRIPTION_NOT_BLOCKED';
+  end if;
+
+  select count(*) into v_event_count
+    from public.license_events
+   where organization_id = v_org
+     and event_type = 'INSTALLATION_BLOCKED'
+     and metadata->>'reason' = 'SUBSCRIPTION_NOT_ACTIVE';
+  if v_event_count <> 1 then
+    raise exception 'BLOCKED_HEARTBEAT_AUDIT_EVENT_NOT_PERSISTED';
+  end if;
+end;
+$$;
+
+rollback;
