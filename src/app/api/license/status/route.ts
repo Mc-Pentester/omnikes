@@ -33,9 +33,11 @@ export async function GET(request: NextRequest) {
     });
 
     const expiresAt = entitlement.subscriptionExpiresAt;
-    const expiryTimestamp = expiresAt
-      ? new Date(expiresAt).getTime()
-      : Number.NaN;
+    const expiryTimestamp = expiresAt instanceof Date
+      ? expiresAt.getTime()
+      : typeof expiresAt === 'string'
+        ? Date.parse(expiresAt)
+        : Number.NaN;
     const expiryValid = Number.isFinite(expiryTimestamp) && expiryTimestamp > Date.now();
     const knownPlan = ['OMNIKES_149', 'OMNIKES_249', 'OMNIKES_299'].includes(entitlement.subscriptionPlan || '');
     let mode: 'FULL' | 'READ_EXPORT' | 'RESTRICTED' = 'READ_EXPORT';
