@@ -67,6 +67,12 @@ the Worker (the private key must never enter the repository or Windows package):
 openssl pkey -in license-ed25519-private.pem -pubout -outform DER | base64
 ```
 
+For GitHub Actions release builds, configure the repository variables
+`OMNIKES_LICENSE_API_URL` and `OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI` so
+the Windows installer embeds the matching public key. These are public
+configuration values; never place the private signing key in GitHub variables
+or the installer workflow.
+
 If the public key is not supplied at package time, central license activation
 remains disabled and the local-first trial/runtime continues to work. The
 installation identity is still provisioned so a later configured release can
