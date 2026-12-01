@@ -2,6 +2,13 @@
 -- The secret is generated and stored by the Windows client; only its SHA-256
 -- hash is stored centrally. Never put the secret in a URL or log it.
 
+alter table public.license_subscriptions
+  drop constraint if exists license_subscriptions_status_check;
+
+alter table public.license_subscriptions
+  add constraint license_subscriptions_status_check
+  check (status in ('TRIAL','ACTIVE','FREE','LEGACY','SUSPENDED','EXPIRED','CANCELLED'));
+
 alter table public.license_installations
   add column if not exists installation_secret_hash text;
 
@@ -66,7 +73,7 @@ begin
   select * into v_subscription
     from public.license_subscriptions
    where organization_id = v_code.organization_id
-     and status in ('ACTIVE','TRIAL','FREE')
+     and status in ('ACTIVE','TRIAL','FREE','LEGACY')
      and starts_at <= now()
      and (expires_at is null or expires_at > now())
    order by created_at desc, id desc
@@ -203,7 +210,7 @@ begin
   select * into v_subscription
     from public.license_subscriptions
    where organization_id = v_installation.organization_id
-     and status in ('ACTIVE','TRIAL','FREE')
+     and status in ('ACTIVE','TRIAL','FREE','LEGACY')
      and starts_at <= now()
      and (expires_at is null or expires_at > now())
    order by created_at desc, id desc
