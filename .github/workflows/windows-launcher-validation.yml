@@ -62,10 +62,24 @@ jobs:
           foreach ($key in @('OMNIKES_INSTALLATION_ID', 'OMNIKES_INSTALLATION_FINGERPRINT', 'OMNIKES_INSTALLATION_SECRET')) {
             if (-not $cs.Contains($key)) { throw "Native launcher does not pass $key to the local server process." }
           }
-          $identity = Get-Content installer\ensure-license-identity.ps1 -Raw
+          $identityPath = 'installer\ensure-license-identity.ps1'
+          $identity = Get-Content $identityPath -Raw
           if (-not $identity.Contains('ProtectedData]::Protect')) { throw "Installer does not protect the installation identity with DPAPI." }
           if (-not $identity.Contains('icacls.exe')) { throw "Installer does not restrict access to the protected installation identity." }
           if (-not $iss.Contains('ensure-license-identity.ps1')) { throw "Installer does not provision the protected installation identity." }
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $identityPath), [ref]$null, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count -gt 0) { throw "Protected identity PowerShell script has syntax errors: $($parseErrors -join '; ')" }
+          $identityTestRoot = Join-Path $env:RUNNER_TEMP 'OmniKes-Identity-Test'
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $identityPath -ProgramDataDir $identityTestRoot
+          if ($LASTEXITCODE -ne 0) { throw "DPAPI installation identity creation failed." }
+          $identityFile = Join-Path $identityTestRoot 'OmniKes\license\installation-identity.dpapi'
+          if (-not (Test-Path $identityFile)) { throw "Protected installation identity file was not created." }
+          $firstIdentityHash = (Get-FileHash -LiteralPath $identityFile -Algorithm SHA256).Hash
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $identityPath -ProgramDataDir $identityTestRoot
+          if ($LASTEXITCODE -ne 0) { throw "DPAPI installation identity validation failed on repeat run." }
+          $secondIdentityHash = (Get-FileHash -LiteralPath $identityFile -Algorithm SHA256).Hash
+          if ($firstIdentityHash -ne $secondIdentityHash) { throw "Installer unexpectedly rotated the protected installation identity." }
           if ($cmd -match 'findstr.exe /C:"STATE"') { throw "Launcher still parses localized sc.exe service output." }
           $recovery = Get-Content installer\ensure-postgres-service.ps1 -Raw
           foreach ($state in @('Running', 'Stopped', 'StartPending', 'StopPending')) { if (-not $recovery.Contains($state)) { throw "PostgreSQL recovery helper does not handle $state." } }
