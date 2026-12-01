@@ -3,6 +3,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -55,9 +58,10 @@ internal sealed class OmniKesApplicationContext : ApplicationContext
                 Directory.CreateDirectory(Path.GetDirectoryName(log));
                 appUrl = ReadApplicationUrl();
                 string healthUrl = new Uri(new Uri(appUrl), "api/health").ToString();
+                InstallationIdentity identity = ReadInstallationIdentity();
 
                 splash.SetStatus("Démarrage des services locaux...", 28);
-                StartServerHelper(script, installRoot, log);
+                StartServerHelper(script, installRoot, log, identity);
 
                 splash.SetStatus("Connexion à la base de données PostgreSQL...", 58);
                 if (!WaitForServer(healthUrl, log, 90, delegate(int percent)
@@ -110,7 +114,44 @@ internal sealed class OmniKesApplicationContext : ApplicationContext
         return "http://127.0.0.1:" + port + "/";
     }
 
-    private static void StartServerHelper(string script, string installRoot, string log)
+    private sealed class InstallationIdentity
+    {
+        public readonly string InstallationId;
+        public readonly string Fingerprint;
+        public readonly string Secret;
+
+        public InstallationIdentity(string installationId, string fingerprint, string secret)
+        {
+            InstallationId = installationId;
+            Fingerprint = fingerprint;
+            Secret = secret;
+        }
+    }
+
+    private static InstallationIdentity ReadInstallationIdentity()
+    {
+        string programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        string identityPath = Path.Combine(programData, "OmniKes", "license", "installation-identity.dpapi");
+        if (!File.Exists(identityPath))
+            throw new FileNotFoundException("L’identité sécurisée de cette installation OmniKès est absente. Relancez l’installation pour réparer sa configuration.", identityPath);
+
+        byte[] protectedBytes = File.ReadAllBytes(identityPath);
+        byte[] plainBytes = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.LocalMachine);
+        string[] lines = Encoding.UTF8.GetString(plainBytes).Split(
+            new char[] { '\\r', '\\n' },
+            StringSplitOptions.RemoveEmptyEntries
+        );
+
+        if (lines.Length != 4 || lines[0] != "v1" ||
+            !Regex.IsMatch(lines[1], "^[0-9a-fA-F-]{36}$") ||
+            !Regex.IsMatch(lines[2], "^[A-Za-z0-9_-]{40,100}$") ||
+            !Regex.IsMatch(lines[3], "^[A-Za-z0-9_-]{40,100}$"))
+            throw new InvalidOperationException("L’identité sécurisée de cette installation OmniKès est invalide. Aucune nouvelle identité n’a été créée.");
+
+        return new InstallationIdentity(lines[1], lines[2], lines[3]);
+    }
+
+    private static void StartServerHelper(string script, string installRoot, string log, InstallationIdentity identity)
     {
         ProcessStartInfo start = new ProcessStartInfo();
         string systemRoot = Environment.GetEnvironmentVariable("SystemRoot");
@@ -129,6 +170,9 @@ internal sealed class OmniKesApplicationContext : ApplicationContext
             Path.Combine(installRoot, "runtime", "node");
         start.EnvironmentVariables["OMNIKES_HOME"] = installRoot;
         start.EnvironmentVariables["OMNIKES_LOG_DIR"] = Path.GetDirectoryName(log);
+        start.EnvironmentVariables["OMNIKES_INSTALLATION_ID"] = identity.InstallationId;
+        start.EnvironmentVariables["OMNIKES_INSTALLATION_FINGERPRINT"] = identity.Fingerprint;
+        start.EnvironmentVariables["OMNIKES_INSTALLATION_SECRET"] = identity.Secret;
         start.EnvironmentVariables["NODE_OPTIONS"] = String.Empty;
         start.EnvironmentVariables["DATABASE_URL"] = String.Empty;
         start.EnvironmentVariables["PORT"] = String.Empty;
