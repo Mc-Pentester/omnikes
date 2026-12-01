@@ -5,11 +5,11 @@ import { useAuth } from '@omnikes/contexts/AuthContext';
 
 export function LicenseSyncTrigger() {
   const { user, loading } = useAuth();
-  const attempted = useRef(false);
+  const attemptedForOrganization = useRef<string | null>(null);
 
   useEffect(() => {
-    if (loading || !user || attempted.current) return;
-    attempted.current = true;
+    if (loading || !user || attemptedForOrganization.current === user.organizationId) return;
+    attemptedForOrganization.current = user.organizationId;
 
     // Central sync is deliberately best-effort. The local POS and checkout
     // remain available when the licensing service or Internet is unavailable.
