@@ -47,6 +47,7 @@ describe('Windows Launcher Verification', () => {
     expect(serviceHost).toContain('OMNIKES_INSTALLATION_SECRET');
     expect(serviceHost).toContain('DataProtectionScope.LocalMachine');
     const serviceProvisioning = readFileSync(path.join(installerPath, 'ensure-application-service.ps1'), 'utf8');
+    const packaging = readFileSync(path.join(root, 'scripts', 'package-windows.ps1'), 'utf8');
     expect(serviceProvisioning).toContain('NT SERVICE\\OmniKesApplication');
     expect(serviceProvisioning).toContain('RPWP');
     expect(serviceProvisioning).toContain('installation-identity.dpapi');
@@ -55,7 +56,6 @@ describe('Windows Launcher Verification', () => {
     expect(packaging).toContain('/reference:System.ServiceProcess.dll');
     expect(packaging).not.toContain('Copy-Item "installer\\OmniKesService.cs"');
     expect(packaging).not.toContain('Copy-Item "installer\\OmniKesLauncher.cmd"');
-    const packaging = readFileSync(path.join(root, 'scripts', 'package-windows.ps1'), 'utf8');
     expect(packaging).toContain('target:winexe');
     expect(packaging).toContain('omnikes.exe');
     expect(packaging).toContain('public/branding/omnikes-logo.jpeg');
