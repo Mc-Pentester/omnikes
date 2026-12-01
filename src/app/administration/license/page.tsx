@@ -61,7 +61,9 @@ export default function AdministrationLicensePage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && user) void loadStatus();
+    if (authLoading) return;
+    if (user) void loadStatus();
+    else setLoading(false);
   }, [authLoading, user, loadStatus]);
 
   const activate = async (event: FormEvent) => {
