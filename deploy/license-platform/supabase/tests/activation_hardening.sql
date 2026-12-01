@@ -23,8 +23,8 @@ begin
   returning id into v_org;
 
   insert into public.license_subscriptions (
-    organization_id, status, plan_code, max_installations
-  ) values (v_org, 'ACTIVE', 'OMNIKES_149', 1)
+    organization_id, status, plan_code, max_installations, expires_at
+  ) values (v_org, 'ACTIVE', 'OMNIKES_149', 1, now() + interval '1 day')
   returning id into v_subscription;
 
   v_code_hash := encode(digest('ci-activation-code-one', 'sha256'), 'hex');
