@@ -98,7 +98,8 @@ $serviceWritable = @(
   (Join-Path $dataRoot 'cache'),
   (Join-Path $dataRoot 'temp'),
   (Join-Path $dataRoot 'backups'),
-  (Join-Path $dataRoot 'next-cache')
+  (Join-Path $dataRoot 'next-cache'),
+  (Join-Path $dataRoot 'license-state')
 )
 foreach ($directory in $serviceWritable) {
   New-Item -ItemType Directory -Path $directory -Force | Out-Null
