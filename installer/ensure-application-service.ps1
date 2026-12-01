@@ -17,6 +17,31 @@ $identityDir = Join-Path $ProgramDataDir 'OmniKes\license'
 $identityFile = Join-Path $identityDir 'installation-identity.dpapi'
 $dataRoot = Join-Path $ProgramDataDir 'OmniKes'
 
+# Preserve backups created by older per-user/server launches. Copy them into
+# the service-owned ProgramData directory; never move or delete the originals.
+$legacyBackupDir = Join-Path $InstallRoot 'app\\.omnikes\\backups'
+$backupDir = Join-Path $dataRoot 'backups'
+if (Test-Path -LiteralPath $legacyBackupDir -PathType Container) {
+  New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+  $legacyRoot = $legacyBackupDir.TrimEnd([System.IO.Path]::DirectorySeparatorChar)
+  foreach ($legacyFile in @(Get-ChildItem -LiteralPath $legacyBackupDir -File -Recurse)) {
+    $relativePath = $legacyFile.FullName.Substring($legacyRoot.Length).TrimStart([System.IO.Path]::DirectorySeparatorChar)
+    $destination = Join-Path $backupDir $relativePath
+    $destinationDirectory = Split-Path -Parent $destination
+    New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
+
+    if (Test-Path -LiteralPath $destination -PathType Leaf) {
+      $sourceHash = (Get-FileHash -LiteralPath $legacyFile.FullName -Algorithm SHA256).Hash
+      $destinationHash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
+      if ($sourceHash -eq $destinationHash) { continue }
+      $stamp = (Get-Date).ToString('yyyyMMddHHmmssfff')
+      $destination = Join-Path $destinationDirectory ($legacyFile.BaseName + '.legacy-' + $stamp + $legacyFile.Extension)
+    }
+
+    Copy-Item -LiteralPath $legacyFile.FullName -Destination $destination -ErrorAction Stop
+  }
+}
+
 foreach ($required in @($serviceExe, $appEnv, $identityFile,
     (Join-Path $dataRoot 'app-port.txt'), (Join-Path $dataRoot 'postgresql-port.txt'))) {
   if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
