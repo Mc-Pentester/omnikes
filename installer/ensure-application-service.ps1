@@ -70,6 +70,7 @@ $serviceWritable = @(
   (Join-Path $dataRoot 'logs'),
   (Join-Path $dataRoot 'cache'),
   (Join-Path $dataRoot 'temp'),
+  (Join-Path $dataRoot 'backups'),
   (Join-Path $dataRoot 'next-cache')
 )
 foreach ($directory in $serviceWritable) {
