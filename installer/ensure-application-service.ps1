@@ -86,7 +86,7 @@ foreach ($directory in $serviceWritable) {
 $descriptor = (& $sc sdshow $serviceName | Out-String).Trim()
 $dacl = [regex]::Match($descriptor, 'D:.*?(?=S:|$)').Value
 if (-not $dacl) { throw 'Could not read the application service security descriptor.' }
-if ($dacl -notmatch '\(A;;RPWP;;;BU\)') {
+if ($dacl -notmatch '\(A;;LCRPWPLO;;;BU\)') {
   $updated = $descriptor -replace '^D:', 'D:(A;;RPWP;;;BU)'
   & $sc sdset $serviceName $updated | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Could not grant standard users start/stop rights on the application service.' }
