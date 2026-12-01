@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $serviceName = 'OmniKesApplication'
-$serviceAccount = "NT SERVICE\$serviceName"
+$serviceAccount = 'NT SERVICE\OmniKesApplication'
 $InstallRoot = [System.IO.Path]::GetFullPath($InstallRoot)
 if (-not $ProgramDataDir) { throw 'ProgramData directory is not available.' }
 $ProgramDataDir = [System.IO.Path]::GetFullPath($ProgramDataDir)
@@ -56,6 +56,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the OmniKes appli
 if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the installation identity directory to the service and system administrators.' }
 & $icacls $identityFile '/inheritance:r' '/grant:r' '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' "${serviceAccount}:(R)" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the protected installation identity.' }
+
+# The service must read the selected ports, but it does not need access to
+# PostgreSQL's data directory or credential file.
+& $icacls $dataRoot '/grant' "${serviceAccount}:(RX)" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not grant the application service read access to ProgramData configuration.' }
+foreach ($portConfig in @((Join-Path $dataRoot 'app-port.txt'), (Join-Path $dataRoot 'postgresql-port.txt'))) {
+  & $icacls $portConfig '/grant' "${serviceAccount}:(R)" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Could not grant the application service read access to $portConfig." }
+}
 
 $serviceWritable = @(
   (Join-Path $dataRoot 'logs'),
