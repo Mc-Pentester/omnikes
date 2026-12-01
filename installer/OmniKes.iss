@@ -38,10 +38,12 @@ Source: "..\dist\windows\postgresql\*"; DestDir: "{app}\runtime\postgresql"; Fla
 Source: "..\dist\windows\installer\*"; DestDir: "{app}\installer"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\installer\uninstall-runtime.ps1"; DestDir: "{app}\installer"; Flags: ignoreversion
 Source: "..\installer\prepare-upgrade.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "..\installer\ensure-license-identity.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
 Name: "{commonappdata}\OmniKes"
 Name: "{commonappdata}\OmniKes\legal"
+Name: "{commonappdata}\OmniKes\license"
 Name: "{commonappdata}\OmniKes\postgresql-data"
 
 [Icons]
@@ -142,6 +144,8 @@ var
   RuntimeNode: string;
   RuntimeInstaller: string;
   WebView2Installer: string;
+  PowerShellExe: string;
+  IdentityScript: string;
 begin
   if CurStep = ssInstall then
     RecordLicenseAcceptance();
@@ -158,6 +162,21 @@ begin
       RaiseException('La configuration PostgreSQL est incomplète : le fichier postgresql-port.txt n’a pas été créé dans ProgramData.');
     if not FileExists(ExpandConstant('{commonappdata}\OmniKes\app-port.txt')) then
       RaiseException('La configuration OmniKès est incomplète : le fichier app-port.txt n’a pas été créé dans ProgramData.');
+
+    PowerShellExe := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+    try
+      ExtractTemporaryFile('ensure-license-identity.ps1');
+    except
+      RaiseException('Le composant de protection de l’identité de licence OmniKès est absent.');
+    end;
+    IdentityScript := ExpandConstant('{tmp}\ensure-license-identity.ps1');
+    if not Exec(PowerShellExe,
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + IdentityScript + '" -ProgramDataDir "' + ExpandConstant('{commonappdata}') + '"',
+      ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('Impossible de créer l’identité d’installation sécurisée OmniKès.');
+    if ResultCode <> 0 then
+      RaiseException('La protection de l’identité d’installation OmniKès a échoué (code ' + IntToStr(ResultCode) + ').');
+
     WebView2Installer := ExpandConstant('{app}\installer\MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
     if not FileExists(WebView2Installer) then
       RaiseException('Le runtime Microsoft WebView2 est absent du paquet OmniKès.');
