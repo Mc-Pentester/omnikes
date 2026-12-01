@@ -43,7 +43,7 @@ begin
     v_code_hash, v_installation_key, v_fingerprint, v_secret_hash, 'ci-test'
   );
   v_retry := public.license_activate_installation(
-    v_code_hash, v_installation_key, v_fingerprint, 'ci-test'
+    v_code_hash, v_installation_key, v_fingerprint, v_secret_hash, 'ci-test'
   );
 
   if v_first->>'installationId' is distinct from v_retry->>'installationId'
@@ -107,7 +107,7 @@ begin
      set status = 'SUSPENDED'
    where id = v_subscription;
 
-  v_heartbeat := public.license_get_heartbeat(v_installation_key);
+  v_heartbeat := public.license_get_heartbeat(v_installation_key, v_secret_hash);
   if coalesce((v_heartbeat->>'blocked')::boolean, false)
      or v_heartbeat->>'reason' is distinct from 'SUBSCRIPTION_NOT_ACTIVE' then
     raise exception 'SUSPENDED_SUBSCRIPTION_NOT_BLOCKED';
