@@ -75,6 +75,45 @@ try {
   $script:CleanupFailed = $true
 }
 
+# Stop and remove the application service before its PostgreSQL dependency.
+try {
+  $applicationService = Get-Service -Name 'OmniKesApplication' -ErrorAction SilentlyContinue
+  if ($applicationService) {
+    if ($applicationService.Status -ne 'Stopped') {
+      Write-Log 'Stopping Windows service OmniKesApplication'
+      Stop-Service -Name 'OmniKesApplication' -Force -ErrorAction Stop
+      $applicationService = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      $applicationService.WaitForStatus(
+        [System.ServiceProcess.ServiceControllerStatus]::Stopped,
+        [TimeSpan]::FromSeconds(45)
+      )
+    }
+    $applicationService.Close()
+    Write-Log 'Deleting OmniKesApplication Windows service registration'
+    & "$env:SystemRoot\\System32\\sc.exe" delete OmniKesApplication | Out-Null
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1060) {
+      throw "sc.exe delete OmniKesApplication failed with exit code $LASTEXITCODE"
+    }
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+      Start-Sleep -Milliseconds 500
+      $remainingApplication = Get-Service -Name 'OmniKesApplication' -ErrorAction SilentlyContinue
+      if ($remainingApplication) { $remainingApplication.Close() }
+    } while ($remainingApplication -and (Get-Date) -lt $deadline)
+    if ($remainingApplication) {
+      Write-Log 'OmniKesApplication service registration is still present.'
+      $script:CleanupFailed = $true
+    } else {
+      Write-Log 'OmniKesApplication service registration removed.'
+    }
+  } else {
+    Write-Log 'OmniKesApplication service was already absent.'
+  }
+} catch {
+  Write-Log "Application service cleanup warning: $($_.Exception.Message)"
+  $script:CleanupFailed = $true
+}
+
 # The database files and credentials live in ProgramData and are deliberately retained.
 try {
   $service = Get-Service -Name 'OmniKesPostgreSQL' -ErrorAction SilentlyContinue
