@@ -132,6 +132,13 @@ begin
     raise exception 'ACTIVE_HEARTBEAT_UNEXPECTEDLY_BLOCKED';
   end if;
 
+  -- Issue the test activation code while the original subscription is active.
+  v_third_code_hash := encode(digest('ci-activation-code-after-suspension', 'sha256'), 'hex');
+  v_third_fingerprint := encode(digest('ci-installation-fingerprint-after-suspension', 'sha256'), 'hex');
+  perform public.license_issue_activation_code(
+    v_third_code_hash, v_org, now() + interval '1 day', 'ci-test'
+  );
+
   update public.license_subscriptions
      set status = 'SUSPENDED'
    where id = v_subscription;
@@ -179,12 +186,6 @@ begin
   ) values (
     v_org, 'SUSPENDED', 'OMNIKES_149', null, now(), null, 2, false,
     clock_timestamp(), clock_timestamp()
-  );
-
-  v_third_code_hash := encode(digest('ci-activation-code-after-suspension', 'sha256'), 'hex');
-  v_third_fingerprint := encode(digest('ci-installation-fingerprint-after-suspension', 'sha256'), 'hex');
-  perform public.license_issue_activation_code(
-    v_third_code_hash, v_org, now() + interval '1 day', 'ci-test'
   );
 
   v_heartbeat := public.license_get_heartbeat(v_installation_key, v_secret_hash);
