@@ -162,9 +162,16 @@ async function verifyLicenseToken(
   if (claims.iss !== EXPECTED_ISSUER ||
       claims.aud !== EXPECTED_AUDIENCE ||
       !['FULL', 'READ_EXPORT', 'RESTRICTED'].includes(claims.mode) ||
+      typeof claims.organizationId !== 'string' ||
       claims.organizationId !== organizationId ||
+      typeof claims.installationId !== 'string' ||
       claims.installationId !== expectedInstallationId ||
-      !claims.jti ||
+      typeof claims.jti !== 'string' || !claims.jti ||
+      typeof claims.status !== 'string' ||
+      !(claims.plan === null || typeof claims.plan === 'string') ||
+      !(claims.subscriptionId === null || typeof claims.subscriptionId === 'string') ||
+      !(claims.subscriptionExpiresAt === null || typeof claims.subscriptionExpiresAt === 'string') ||
+      !Number.isInteger(claims.maxInstallations) || claims.maxInstallations < 1 ||
       !Number.isInteger(claims.iat) ||
       !Number.isInteger(claims.exp) ||
       !Number.isInteger(claims.offlineUntil) ||
@@ -173,7 +180,10 @@ async function verifyLicenseToken(
       claims.offlineUntil <= claims.iat ||
       claims.offlineUntil > claims.exp ||
       !Array.isArray(claims.capabilities) ||
+      !claims.capabilities.every((capability) => typeof capability === 'string') ||
       !Array.isArray(claims.offlineCapabilities) ||
+      !claims.offlineCapabilities.every((capability) => typeof capability === 'string') ||
+      (claims.mode !== 'READ_EXPORT' && claims.offlineUntil > now + 8 * 86400) ||
       !sameStringSet(claims.offlineCapabilities, READ_EXPORT_CAPABILITIES)) {
     throw new CentralLicenseError('LICENSE_CLAIMS_INVALID', 403);
   }
