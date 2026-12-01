@@ -118,7 +118,6 @@ internal sealed class OmniKesApplicationService : ServiceBase
             env["PORT"] = appPort.ToString();
             env["HOSTNAME"] = "127.0.0.1";
             env["NODE_OPTIONS"] = "";
-            env["DATABASE_URL"] = "";
             Directory.CreateDirectory(env["OMNIKES_CACHE_DIR"]);
             Directory.CreateDirectory(env["OMNIKES_LOGS_DIR"]);
             Directory.CreateDirectory(env["OMNIKES_TEMP_DIR"]);
