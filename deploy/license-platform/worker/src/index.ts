@@ -178,7 +178,7 @@ async function loadAccessKeys(issuer: string, forceRefresh = false): Promise<Acc
         typeof candidate.kid !== "string" ||
         (candidate.alg !== undefined && candidate.alg !== "RS256") ||
         (candidate.use !== undefined && candidate.use !== "sig")) continue;
-    keys.push(candidate as JsonWebKey & { kid: string });
+    keys.push(candidate as unknown as JsonWebKey & { kid: string });
   }
   if (keys.length > 0) {
     accessKeyCache = { issuer, keys, expiresAt: Date.now() + 5 * 60 * 1000 };
