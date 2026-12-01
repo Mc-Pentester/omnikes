@@ -1,11 +1,8 @@
 function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[character] ?? character);
+  const entities: Record<string, string> = {
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  };
+  return value.replace(/[&<>"']/g, (character) => entities[character] ?? character);
 }
 
 export function renderOperatorPortal(actorEmail: string, nonce: string): string {
@@ -127,7 +124,6 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
 </main>
 <script nonce="${nonce}">
 (() => {
-  const actor = ${actorJson};
   const state = { organizations: [], selected: null, installations: [], events: [], dashboard: {} };
   const $ = (id) => document.getElementById(id);
   const showError = (message) => {
@@ -268,8 +264,6 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
           });
           await loadOrganizationDetails();
         }, true));
-      } else {
-        makeCell(row, formatDate(installation.revokedAt));
       }
       row.appendChild(actions);
       return row;
@@ -314,7 +308,7 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
       api('/operator/organizations'),
       api('/operator/events?limit=100')
     ]);
-    state.dashboard = results[0].dashboard || {};
+    state.dashboard = results[0] || {};
     state.organizations = results[1].organizations || [];
     state.events = results[2].events || [];
     if (state.selected) state.selected = state.organizations.find((organization) => organization.id === state.selected.id) || null;
@@ -341,7 +335,8 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
       });
       $('create-org').reset();
       await refreshAll();
-      if (result.organization && result.organization.id) await selectOrganization(result.organization.id);
+      const createdOrganization = result.organization || result;
+      if (createdOrganization && createdOrganization.id) await selectOrganization(createdOrganization.id);
     } catch (error) { showError(error.message); }
   });
   const configureSubscriptionFields = () => {
@@ -375,7 +370,7 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
       await api('/operator/organizations/' + encodeURIComponent(state.selected.id) + '/subscriptions', {
         method: 'POST', body: JSON.stringify(body)
       });
-      $('create-sub').reset(); configureSubscriptionFields();
+      $('create-sub').reset(); $('sub-start').value = toLocalInput(new Date()); configureSubscriptionFields();
       await refreshAll();
     } catch (error) { showError(error.message); }
   });
@@ -385,8 +380,8 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
       if (!state.selected) throw new Error('Sélectionnez une organisation.');
       const expiresAt = $('code-expiry').value;
       if (!expiresAt) throw new Error('La date d’expiration du code est obligatoire.');
-      const result = await api('/operator/organizations/' + encodeURIComponent(state.selected.id) + '/activation-codes', {
-        method: 'POST', body: JSON.stringify({ expiresAt: new Date(expiresAt).toISOString() })
+      const result = await api('/operator/activation-codes', {
+        method: 'POST', body: JSON.stringify({ organizationId: state.selected.id, expiresAt: new Date(expiresAt).toISOString() })
       });
       const code = result.activationCode || result.code || '';
       if (!code) throw new Error('La plateforme n’a pas renvoyé le code d’activation.');
