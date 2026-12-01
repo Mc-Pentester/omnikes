@@ -4,6 +4,7 @@ import { roleRepository } from '@omnikes/repositories/role.repository';
 import { platformRoleRepository } from '@omnikes/repositories/platform-role.repository';
 import { prisma } from '@omnikes/lib/prisma';
 import { evaluateSubscriptionEntitlement, type SubscriptionCapability, type SubscriptionOperation } from '@omnikes/services/subscription-entitlement.service';
+import { getEffectiveSubscriptionSnapshot } from '@omnikes/services/central-license.service';
 
 export interface AuthenticatedUser {
   id: string;
@@ -194,12 +195,20 @@ export async function requireSubscriptionCapability(
       subscriptionStatus: true,
       subscriptionPlan: true,
       subscriptionExpiresAt: true,
+      centralLicenseToken: true,
+      centralLicenseInstallationId: true,
     },
   });
 
   if (!organization) throw new Error('Organization not found');
 
-  const decision = evaluateSubscriptionEntitlement(organization, capability, operation);
+  const subscription = await getEffectiveSubscriptionSnapshot({
+    id: organizationId,
+    ...organization,
+    centralLicenseOfflineUntil: null,
+    centralLicenseLastSyncAt: null,
+  });
+  const decision = evaluateSubscriptionEntitlement(subscription, capability, operation);
   if (!decision.allowed) {
     throw new Error(`Subscription entitlement required: ${capability} (${decision.reason})`);
   }
