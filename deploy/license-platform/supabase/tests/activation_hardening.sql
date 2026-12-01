@@ -85,6 +85,19 @@ begin
     raise exception 'INSTALLATION_QUOTA_NOT_ENFORCED: %', coalesce(v_error, 'no error');
   end if;
 
+  v_error := null;
+  begin
+    perform public.license_get_heartbeat(
+      v_installation_key,
+      encode(digest('wrong-installation-secret', 'sha256'), 'hex')
+    );
+  exception when others then
+    v_error := sqlerrm;
+  end;
+  if v_error is distinct from 'INSTALLATION_AUTH_FAILED' then
+    raise exception 'INVALID_INSTALLATION_SECRET_ACCEPTED: %', coalesce(v_error, 'no error');
+  end if;
+
   v_heartbeat := public.license_get_heartbeat(v_installation_key, v_secret_hash);
   if coalesce((v_heartbeat->>'blocked')::boolean, true) then
     raise exception 'ACTIVE_HEARTBEAT_UNEXPECTEDLY_BLOCKED';
