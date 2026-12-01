@@ -250,6 +250,26 @@ Copy-Item "installer\initialize-rbac.cjs" $installer -Force
 Copy-Item "config\rbac-catalog.json" (Join-Path $installer "rbac-catalog.json") -Force
 Copy-Item "installer\prepare-user-env.cjs" $installer -Force
 
+# The public key is not secret. It is embedded in the installer only when the
+# release pipeline supplies the SPKI public key corresponding to the Worker key.
+$licenseApiUrl = if ($env:OMNIKES_LICENSE_API_URL) { $env:OMNIKES_LICENSE_API_URL.Trim() } else { "https://licenses.omnikes.com" }
+$licensePublicKey = if ($env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI) { $env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI.Trim() } else { "" }
+if ($licenseApiUrl -notmatch '^https://') { throw "OMNIKES_LICENSE_API_URL must use HTTPS." }
+if ($licensePublicKey) {
+  try { $publicKeyBytes = [Convert]::FromBase64String($licensePublicKey) }
+  catch { throw "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI is not valid base64." }
+  if ($publicKeyBytes.Length -ne 44) { throw "The Ed25519 SPKI public key must be exactly 44 bytes before base64 encoding." }
+}
+$licenseConfig = [ordered]@{
+  apiUrl = $licenseApiUrl
+  publicKeySpki = $licensePublicKey
+} | ConvertTo-Json -Compress
+[System.IO.File]::WriteAllText(
+  (Join-Path $installer "license-platform-config.json"),
+  $licenseConfig,
+  (New-Object System.Text.UTF8Encoding($false))
+)
+
 # Bundle the WebView2 WinForms SDK and Evergreen Standalone Runtime for offline PCs.
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $webView2Version = "1.0.2903.40"
