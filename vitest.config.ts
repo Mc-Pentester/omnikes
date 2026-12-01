@@ -13,6 +13,7 @@ export default defineConfig({
   '**/.next/**',
   '**/e2e/**',
   '**/dist/**',
+  '**/deploy/license-platform/worker/**',
 ],
     // PostgreSQL integration tests share one test database. Running files concurrently
     // creates independent Prisma pools and causes connection contention/timeouts.
