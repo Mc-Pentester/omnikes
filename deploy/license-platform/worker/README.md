@@ -94,7 +94,7 @@ The activation code is returned once. Only its SHA-256 hash is stored centrally.
 ## Local checks
 
 ```sh
-npm ci
+npm install
 npm run typecheck
 npm run dev
 ```
