@@ -140,7 +140,11 @@ async function verifyLicenseToken(
   let claims: LicenseClaims;
   try {
     const payload = Buffer.from(parts[0], 'base64url').toString('utf8');
-    claims = JSON.parse(payload) as LicenseClaims;
+    const parsed: unknown = JSON.parse(payload);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid claims object');
+    }
+    claims = parsed as LicenseClaims;
   } catch {
     throw new CentralLicenseError('LICENSE_TOKEN_MALFORMED', 403);
   }
