@@ -52,6 +52,7 @@ Create a Cloudflare Access application for the Worker custom domain and a policy
    - `supabase/migrations/20261201005000_preserve_read_export_after_expiry.sql`
    - `supabase/migrations/20261201006000_enforce_subscription_plan_status_pairs.sql`
    - `supabase/migrations/20261201007000_operator_provisioning_api.sql`
+   - `supabase/migrations/20261201008000_trial_duration_and_legacy_entitlements.sql`
 3. Keep the project URL and service-role key private. Never put the service-role key in the website or Windows client.
 4. Configure database backups/exports and test a restore before onboarding paying customers.
 
@@ -82,11 +83,14 @@ contains the local PostgreSQL credential.
 The service starts automatically with delayed startup, depends on the local
 PostgreSQL service, and has SCM recovery actions. Its cache, temporary restore
 files, logs and database backups are stored in service-protected
-`%ProgramData%\OmniKes` directories. Existing backups in the former
-`app\.omnikes\backups` location are copied into ProgramData during upgrade;
-the originals are left untouched. The server retains its existing default
-LAN binding for optional networked POS terminals; the desktop WebView2 client
-connects through `127.0.0.1`. Existing per-user cache files are left untouched.
+`%ProgramData%\OmniKes` directories. The HMAC-protected license clock
+checkpoint is stored separately under `license-state`, outside database
+backups, and is accessible only to the service account, SYSTEM and local
+Administrators. Existing backups in the former `app\.omnikes\backups`
+location are copied into ProgramData during upgrade; the originals are left
+untouched. The server retains its existing default LAN binding for optional
+networked POS terminals; the desktop WebView2 client connects through
+`127.0.0.1`. Existing per-user cache files are left untouched.
 
 The local POS:
 - sends a best-effort heartbeat after an authenticated user opens the app and every 24 hours while it remains open; successful syncs are also throttled server-side to once per 24 hours;
