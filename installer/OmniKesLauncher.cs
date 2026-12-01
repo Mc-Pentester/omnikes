@@ -24,15 +24,11 @@ internal static class OmniKesLauncher
 internal sealed class OmniKesApplicationContext : ApplicationContext
 {
     private readonly OmniKesSplash splash;
-    private string launcherDirectory;
-    private string installRoot;
     private string log;
     private string appUrl;
 
     public OmniKesApplicationContext()
     {
-        launcherDirectory = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory);
-        installRoot = Path.GetFullPath(Path.Combine(launcherDirectory, ".."));
         string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         log = Path.Combine(localData, "OmniKes", "logs", "launcher-" + DateTime.Now.ToString("yyyyMMdd") + ".log");
 
