@@ -68,7 +68,7 @@ jobs:
             if (-not $serviceHost.Contains($key)) { throw "Dedicated service does not provide $key to its Node child process." }
           }
           $serviceProvisioning = Get-Content installer\ensure-application-service.ps1 -Raw
-          foreach ($key in @('NT SERVICE\OmniKesApplication', 'OmniKesPostgreSQL', 'RPWP', 'installation-identity.dpapi', 'app\.env')) {
+          foreach ($key in @('NT SERVICE\OmniKesApplication', 'OmniKesPostgreSQL', 'LCRPLO', 'installation-identity.dpapi', 'app\.env')) {
             if (-not $serviceProvisioning.Contains($key)) { throw "Service provisioning is missing security/lifecycle contract: $key" }
           }
           $serviceTokens = $null
