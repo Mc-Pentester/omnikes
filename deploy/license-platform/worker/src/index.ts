@@ -373,7 +373,8 @@ export default {
         const interval = body?.billingInterval === null ? null :
           typeof body?.billingInterval === "string" ? body.billingInterval : null;
         const startsAt = typeof body?.startsAt === "string" ? body.startsAt : new Date().toISOString();
-        const expiresAt = typeof body?.expiresAt === "string" ? body.expiresAt : null;
+        const requestedExpiresAt = typeof body?.expiresAt === "string" ? body.expiresAt : null;
+        let expiresAt = requestedExpiresAt;
         const maxInstallations = typeof body?.maxInstallations === "number" ? body.maxInstallations : 1;
         const operatorOverride = body?.operatorOverride === true;
         if (!["OMNIKES_149", "OMNIKES_249", "OMNIKES_299", "FREE"].includes(planCode) ||
@@ -381,8 +382,26 @@ export default {
             (interval !== null && !["MONTHLY", "ANNUAL"].includes(interval)) ||
             !Number.isInteger(maxInstallations) || maxInstallations < 1 || maxInstallations > 10000 ||
             !Number.isFinite(Date.parse(startsAt)) ||
-            (expiresAt !== null && !Number.isFinite(Date.parse(expiresAt)))) {
+            (requestedExpiresAt !== null && !Number.isFinite(Date.parse(requestedExpiresAt)))) {
           return json({ error: "INVALID_SUBSCRIPTION_REQUEST" }, 400, allowedOrigin);
+        }
+        if (status === "TRIAL") {
+          if (planCode !== "OMNIKES_249" || interval !== null) {
+            return json({ error: "INVALID_SUBSCRIPTION_REQUEST" }, 400, allowedOrigin);
+          }
+          expiresAt = new Date(Date.parse(startsAt) + 7 * 86400 * 1000).toISOString();
+        } else if (status === "ACTIVE") {
+          if (planCode === "FREE" || interval === null || expiresAt === null) {
+            return json({ error: "INVALID_SUBSCRIPTION_REQUEST" }, 400, allowedOrigin);
+          }
+        } else if (status === "FREE") {
+          if (planCode !== "FREE" || interval !== null) {
+            return json({ error: "INVALID_SUBSCRIPTION_REQUEST" }, 400, allowedOrigin);
+          }
+        } else if (status === "LEGACY") {
+          if (planCode !== "OMNIKES_149" || interval !== null || expiresAt !== null) {
+            return json({ error: "INVALID_SUBSCRIPTION_REQUEST" }, 400, allowedOrigin);
+          }
         }
         const result = await supabaseRpc<unknown>(env, "license_operator_create_subscription", {
           p_actor_email: actor,
