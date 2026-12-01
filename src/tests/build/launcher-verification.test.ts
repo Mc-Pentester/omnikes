@@ -72,7 +72,10 @@ describe('Windows Launcher Verification', () => {
     expect(jpegVerifier).toContain('JPEG dimension parser self-tests: PASS');
     expect(packaging).toContain('Microsoft.Web.WebView2');
     expect(packaging).toContain('MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
-    expect(packaging).toContain('Copy-Item "installer\\ensure-postgres-service.ps1" $installer -Force');
+    expect(packaging).not.toContain('Copy-Item "installer\\ensure-postgres-service.ps1" $installer -Force');
+    expect(packaging).not.toContain('Copy-Item "installer\\prepare-user-env.cjs" $installer -Force');
+    expect(packaging).not.toContain('Copy-Item "installer\\install-runtime.cmd" $installer -Force');
+    expect(readFileSync(path.join(installerPath, 'OmniKesService.cs'), 'utf8')).toContain('pg_isready.exe');
     expect(packaging).toContain('WebView2Loader.dll');
     expect(packaging).toContain('$nodeVersion = "22.22.2"');
     expect(packaging).toContain('node-v$nodeVersion-win-x64');
