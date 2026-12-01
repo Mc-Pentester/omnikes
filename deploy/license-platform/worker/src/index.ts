@@ -104,19 +104,6 @@ async function supabaseRpc(env: Env, fn: string, body: unknown) {
   return payload as LicenseRecord;
 }
 
-async function operatorFetch(env: Env, path: string, init: RequestInit = {}) {
-  return fetch(env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/" + path, {
-    ...init,
-    headers: {
-      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-      authorization: "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY,
-      "content-type": "application/json",
-      prefer: "return=representation",
-      ...init.headers,
-    },
-  });
-}
-
 function safeEqual(a: string, b: string) {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -203,27 +190,12 @@ export default {
         const rawCode = Array.from(crypto.getRandomValues(new Uint8Array(24)))
           .map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
         const code = rawCode.match(/.{1,8}/g)!.join("-");
-        const inserted = await operatorFetch(env, "license_activation_codes", {
-          method: "POST",
-          body: JSON.stringify({
-            code_hash: await sha256(code),
-            organization_id: organizationId,
-            expires_at: expiresAt,
-            created_by_operator: operatorId,
-          }),
+        await supabaseRpc(env, "license_issue_activation_code", {
+          p_code_hash: await sha256(code),
+          p_organization_id: organizationId,
+          p_expires_at: expiresAt,
+          p_operator_id: operatorId,
         });
-        if (!inserted.ok) throw new Error("ACTIVATION_CODE_CREATE_FAILED");
-        const event = await operatorFetch(env, "license_events", {
-          method: "POST",
-          body: JSON.stringify({
-            organization_id: organizationId,
-            event_type: "ACTIVATION_CODE_ISSUED",
-            actor_type: "OPERATOR",
-            actor_id: operatorId,
-            metadata: { expiresAt },
-          }),
-        });
-        if (!event.ok) throw new Error("AUDIT_EVENT_CREATE_FAILED");
         return json({ activationCode: code, expiresAt }, 201, allowedOrigin);
       }
 
@@ -235,7 +207,8 @@ export default {
         "INSTALLATION_LIMIT_REACHED", "INSTALLATION_NOT_ACTIVE",
         "INSTALLATION_ID_CONFLICT", "INSTALLATION_SECRET_CONFLICT",
         "ACTIVATION_CODE_ALREADY_REDEEMED", "INSTALLATION_NOT_FOUND",
-        "INSTALLATION_AUTH_FAILED", "INVALID_ACTIVATION_REQUEST",
+        "INSTALLATION_AUTH_FAILED", "ORGANIZATION_NOT_FOUND",
+        "INVALID_CODE_REQUEST", "INVALID_ACTIVATION_REQUEST",
       ];
       const code = known.find((item) => message.includes(item));
       return json({ error: code ?? "LICENSE_SERVICE_UNAVAILABLE" }, code ? 403 : 503, allowedOrigin);
