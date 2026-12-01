@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  LICENSE_CAPABILITIES,
+  READ_EXPORT_CAPABILITIES,
+  resolveLicenseCapabilities,
+} from "../src/entitlements.ts";
+
+const now = Date.parse("2026-12-01T00:00:00.000Z");
+const future = "2027-01-01T00:00:00.000Z";
+const past = "2026-11-30T23:59:59.000Z";
+const snapshot = (planCode, subscriptionStatus = "ACTIVE", subscriptionExpiresAt = future) => ({
+  planCode,
+  subscriptionStatus,
+  subscriptionExpiresAt,
+});
+
+test("Essential receives only level-one capabilities", () => {
+  assert.deepEqual(resolveLicenseCapabilities(snapshot("OMNIKES_149"), now), [
+    "pos.sales", "inventory.core", "data.read",
+  ]);
+});
+
+test("Professional inherits Essential and adds level-two capabilities", () => {
+  const capabilities = resolveLicenseCapabilities(snapshot("OMNIKES_249"), now);
+  assert.equal(capabilities.length, 10);
+  assert.ok(capabilities.includes("inventory.transfers"));
+  assert.ok(capabilities.includes("customers.credit"));
+  assert.ok(!capabilities.includes("analytics.consolidated"));
+});
+
+test("Enterprise receives the complete registered capability catalogue", () => {
+  assert.deepEqual(resolveLicenseCapabilities(snapshot("OMNIKES_299"), now), [...LICENSE_CAPABILITIES]);
+});
+
+test("the Professional trial receives Professional capabilities for its valid period", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("OMNIKES_249", "TRIAL"), now),
+    resolveLicenseCapabilities(snapshot("OMNIKES_249"), now),
+  );
+});
+
+test("a perpetual platform-granted FREE license receives all registered capabilities", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("FREE", "FREE", null), now),
+    [...LICENSE_CAPABILITIES],
+  );
+});
+
+test("a time-limited FREE license downgrades to read/export after expiry", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("FREE", "FREE", past), now),
+    [...READ_EXPORT_CAPABILITIES],
+  );
+});
+
+test("grandfathered LEGACY installations retain Essential without expiry", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("OMNIKES_149", "LEGACY", null), now),
+    ["pos.sales", "inventory.core", "data.read"],
+  );
+});
+
+test("expired, cancelled, suspended and unprovisioned subscriptions retain read/export only", () => {
+  for (const status of ["EXPIRED", "CANCELLED", "SUSPENDED", "NONE"]) {
+    assert.deepEqual(
+      resolveLicenseCapabilities(snapshot("OMNIKES_249", status, past), now),
+      [...READ_EXPORT_CAPABILITIES],
+    );
+  }
+});
+
+test("an ACTIVE paid subscription without a valid expiry fails closed to read/export", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("OMNIKES_249", "ACTIVE", null), now),
+    [...READ_EXPORT_CAPABILITIES],
+  );
+});
+
+test("unknown active plans fail closed without granting capabilities", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("UNKNOWN_PLAN"), now),
+    [],
+  );
+});
