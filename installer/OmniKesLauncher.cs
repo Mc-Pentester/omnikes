@@ -3,11 +3,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.ServiceProcess;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -28,7 +26,6 @@ internal sealed class OmniKesApplicationContext : ApplicationContext
     private readonly OmniKesSplash splash;
     private string launcherDirectory;
     private string installRoot;
-    private string script;
     private string log;
     private string appUrl;
 
@@ -36,7 +33,6 @@ internal sealed class OmniKesApplicationContext : ApplicationContext
     {
         launcherDirectory = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory);
         installRoot = Path.GetFullPath(Path.Combine(launcherDirectory, ".."));
-        script = Path.GetFullPath(Path.Combine(launcherDirectory, "OmniKesLauncher.cmd"));
         string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         log = Path.Combine(localData, "OmniKes", "logs", "launcher-" + DateTime.Now.ToString("yyyyMMdd") + ".log");
 
@@ -52,16 +48,11 @@ internal sealed class OmniKesApplicationContext : ApplicationContext
             await Task.Run(delegate
             {
                 splash.SetStatus("Préparation du démarrage d’OmniKès...", 12);
-                if (!File.Exists(script))
-                    throw new FileNotFoundException("Le lanceur interne OmniKes est introuvable. Réinstallez l'application.", script);
-
                 Directory.CreateDirectory(Path.GetDirectoryName(log));
                 appUrl = ReadApplicationUrl();
                 string healthUrl = new Uri(new Uri(appUrl), "api/health").ToString();
-                InstallationIdentity identity = ReadInstallationIdentity();
-
                 splash.SetStatus("Démarrage des services locaux...", 28);
-                StartServerHelper(script, installRoot, log, identity);
+                StartApplicationService();
 
                 splash.SetStatus("Connexion à la base de données PostgreSQL...", 58);
                 if (!WaitForServer(healthUrl, log, 90, delegate(int percent)
@@ -114,75 +105,32 @@ internal sealed class OmniKesApplicationContext : ApplicationContext
         return "http://127.0.0.1:" + port + "/";
     }
 
-    private sealed class InstallationIdentity
+    private static void StartApplicationService()
     {
-        public readonly string InstallationId;
-        public readonly string Fingerprint;
-        public readonly string Secret;
-
-        public InstallationIdentity(string installationId, string fingerprint, string secret)
+        using (ServiceController service = new ServiceController("OmniKesApplication"))
         {
-            InstallationId = installationId;
-            Fingerprint = fingerprint;
-            Secret = secret;
+            try
+            {
+                ServiceControllerStatus status = service.Status;
+                if (status == ServiceControllerStatus.Stopped)
+                    service.Start();
+                else if (status == ServiceControllerStatus.StopPending)
+                    service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+
+                if (service.Status != ServiceControllerStatus.Running)
+                    service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(45));
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new InvalidOperationException(
+                    "Le service applicatif OmniKes est absent ou inaccessible. Réparez l'installation avant de continuer.", ex);
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                throw new InvalidOperationException(
+                    "Windows n'a pas autorisé le démarrage du service applicatif OmniKes.", ex);
+            }
         }
-    }
-
-    private static InstallationIdentity ReadInstallationIdentity()
-    {
-        string programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        string identityPath = Path.Combine(programData, "OmniKes", "license", "installation-identity.dpapi");
-        if (!File.Exists(identityPath))
-            throw new FileNotFoundException("L’identité sécurisée de cette installation OmniKès est absente. Relancez l’installation pour réparer sa configuration.", identityPath);
-
-        byte[] protectedBytes = File.ReadAllBytes(identityPath);
-        byte[] plainBytes = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.LocalMachine);
-        string[] lines = Encoding.UTF8.GetString(plainBytes).Split(
-            new char[] { '\r', '\n' },
-            StringSplitOptions.RemoveEmptyEntries
-        );
-
-        if (lines.Length != 4 || lines[0] != "v1" ||
-            !Regex.IsMatch(lines[1], "^[0-9a-fA-F-]{36}$") ||
-            !Regex.IsMatch(lines[2], "^[A-Za-z0-9_-]{40,100}$") ||
-            !Regex.IsMatch(lines[3], "^[A-Za-z0-9_-]{40,100}$"))
-            throw new InvalidOperationException("L’identité sécurisée de cette installation OmniKès est invalide. Aucune nouvelle identité n’a été créée.");
-
-        return new InstallationIdentity(lines[1], lines[2], lines[3]);
-    }
-
-    private static void StartServerHelper(string script, string installRoot, string log, InstallationIdentity identity)
-    {
-        ProcessStartInfo start = new ProcessStartInfo();
-        string systemRoot = Environment.GetEnvironmentVariable("SystemRoot");
-        if (String.IsNullOrWhiteSpace(systemRoot))
-            throw new InvalidOperationException("La variable système SystemRoot est absente.");
-        string system32 = Path.Combine(systemRoot, "System32");
-        start.FileName = Path.Combine(system32, "cmd.exe");
-        string quote = ((char)34).ToString();
-        start.Arguments = "/d /s /c " + quote + quote + script + quote + quote;
-        start.WorkingDirectory = installRoot;
-        start.UseShellExecute = false;
-        start.CreateNoWindow = true;
-        start.WindowStyle = ProcessWindowStyle.Hidden;
-        start.EnvironmentVariables["ComSpec"] = Path.Combine(system32, "cmd.exe");
-        start.EnvironmentVariables["PATH"] = system32 + Path.PathSeparator +
-            Path.Combine(installRoot, "runtime", "node");
-        start.EnvironmentVariables["OMNIKES_HOME"] = installRoot;
-        start.EnvironmentVariables["OMNIKES_LOG_DIR"] = Path.GetDirectoryName(log);
-        start.EnvironmentVariables["OMNIKES_INSTALLATION_ID"] = identity.InstallationId;
-        start.EnvironmentVariables["OMNIKES_INSTALLATION_FINGERPRINT"] = identity.Fingerprint;
-        start.EnvironmentVariables["OMNIKES_INSTALLATION_SECRET"] = identity.Secret;
-        start.EnvironmentVariables["NODE_OPTIONS"] = String.Empty;
-        start.EnvironmentVariables["DATABASE_URL"] = String.Empty;
-        start.EnvironmentVariables["PORT"] = String.Empty;
-        start.EnvironmentVariables["HOSTNAME"] = String.Empty;
-        Process process = Process.Start(start);
-        if (process == null)
-            throw new InvalidOperationException("Impossible de démarrer le serveur local OmniKès.");
-        process.WaitForExit(15000);
-        if (process.HasExited && process.ExitCode != 0)
-            throw new InvalidOperationException("Le lanceur interne a échoué (code " + process.ExitCode + "). Consultez : " + log);
     }
 
     private static bool WaitForServer(string healthUrl, string log, int seconds, Action<int> progress)
