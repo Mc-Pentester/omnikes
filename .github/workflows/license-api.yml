@@ -21,3 +21,58 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run typecheck
+
+  sql-regression:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-license-password
+          POSTGRES_DB: omnikes_license_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d omnikes_license_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Prepare isolated database roles
+        env:
+          PGPASSWORD: ci-license-password
+        run: |
+          psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 <<'SQL'
+          do $$
+          begin
+            create role anon nologin;
+          exception when duplicate_object then null;
+          end $$;
+          do $$
+          begin
+            create role authenticated nologin;
+          exception when duplicate_object then null;
+          end $$;
+          do $$
+          begin
+            create role service_role nologin bypassrls;
+          exception when duplicate_object then null;
+          end $$;
+          SQL
+      - name: Apply licensing migrations
+        env:
+          PGPASSWORD: ci-license-password
+        run: |
+          psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261201000000_central_license_schema.sql
+          psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261201001000_license_api_atomic_functions.sql
+          psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261201002000_harden_activation_concurrency_and_heartbeat.sql
+      - name: Run activation and heartbeat regression tests
+        env:
+          PGPASSWORD: ci-license-password
+        run: |
+          psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/tests/activation_hardening.sql
