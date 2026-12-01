@@ -47,7 +47,7 @@ the identity and passes it to the local server process; the installation secret
 is not stored in the POS database or exposed to browser JavaScript.
 
 The local POS:
-- sends a best-effort heartbeat after an authenticated user opens the app, at most once per 24 hours after a successful sync;
+- sends a best-effort heartbeat after an authenticated user opens the app and every 24 hours while it remains open; successful syncs are also throttled server-side to once per 24 hours;
 - verifies the Ed25519 signature and capability list before caching the signed token;
 - continues using its local database if the central service or Internet is unavailable;
 - permits full operations only until the signed seven-day offline deadline, then downgrades to historical read/export;
