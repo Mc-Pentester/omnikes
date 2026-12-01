@@ -21,6 +21,7 @@ The operator code endpoint currently assumes the organization and subscription h
    - `supabase/migrations/20261201003000_bind_installations_to_secret.sql`
    - `supabase/migrations/20261201004000_atomic_activation_code_issuance.sql`
    - `supabase/migrations/20261201005000_preserve_read_export_after_expiry.sql`
+   - `supabase/migrations/20261201006000_enforce_subscription_plan_status_pairs.sql`
 3. Keep the project URL and service-role key private. Never put the service-role key in the website or Windows client.
 4. Configure database backups/exports and test a restore before onboarding paying customers.
 
