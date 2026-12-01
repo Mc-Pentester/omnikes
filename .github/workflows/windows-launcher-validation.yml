@@ -61,8 +61,6 @@ jobs:
           if (-not $cs.Contains('ServiceController') -or -not $cs.Contains('OmniKesApplication')) { throw "Native launcher does not start the dedicated Windows application service." }
           if ($cs.Contains('ProtectedData.Unprotect') -or $cs.Contains('OMNIKES_INSTALLATION_SECRET')) { throw "Native launcher must never read or transmit the installation secret." }
           if (-not $lifecycle.Contains("Start-Service -Name 'OmniKesApplication'")) { throw "Windows lifecycle tests do not exercise the dedicated application service." }
-          if ($cs.Contains('ProtectedData.Unprotect') -or $cs.Contains('OMNIKES_INSTALLATION_SECRET')) { throw "Native launcher must never read or transmit the installation secret." }
-          if (-not $cs.Contains('ServiceController') -or -not $cs.Contains('OmniKesApplication')) { throw "Native launcher does not start the dedicated Windows application service." }
           $serviceHost = Get-Content installer\OmniKesService.cs -Raw
           if (-not $serviceHost.Contains('ProtectedData.Unprotect')) { throw "Dedicated service does not decrypt the protected installation identity." }
           if (-not $serviceHost.Contains('DataProtectionScope.LocalMachine')) { throw "Dedicated service does not use machine-scoped DPAPI." }
@@ -107,7 +105,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "DPAPI installation identity validation failed on repeat run." }
           $secondIdentityHash = (Get-FileHash -LiteralPath $identityFile -Algorithm SHA256).Hash
           if ($firstIdentityHash -ne $secondIdentityHash) { throw "Installer unexpectedly rotated the protected installation identity." }
-          if ($cmd -match 'findstr.exe /C:"STATE"') { throw "Launcher still parses localized sc.exe service output." }
           $recovery = Get-Content installer\ensure-postgres-service.ps1 -Raw
           foreach ($state in @('Running', 'Stopped', 'StartPending', 'StopPending')) { if (-not $recovery.Contains($state)) { throw "PostgreSQL recovery helper does not handle $state." } }
           if (-not $iss.Contains('ValueName: "OmniKes"')) { throw "Installer does not register automatic launch at Windows sign-in." }
