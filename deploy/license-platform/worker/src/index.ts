@@ -237,7 +237,14 @@ export default {
 
       if (request.method === "POST" && url.pathname === "/operator/organizations") {
         const body = await readObject(request);
-        if (!body || typeof body.organizationKey !== "string" || typeof body.displayName !== "string") {
+        if (!body ||
+            typeof body.organizationKey !== "string" ||
+            typeof body.displayName !== "string" ||
+            body.organizationKey.trim().length < 2 ||
+            body.organizationKey.trim().length > 80 ||
+            !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(body.organizationKey.trim()) ||
+            body.displayName.trim().length < 2 ||
+            body.displayName.trim().length > 160) {
           return json({ error: "INVALID_ORGANIZATION_REQUEST" }, 400, allowedOrigin);
         }
         const result = await supabaseRpc<unknown>(env, "license_operator_create_organization", {
