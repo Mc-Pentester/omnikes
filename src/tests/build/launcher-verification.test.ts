@@ -50,6 +50,12 @@ describe('Windows Launcher Verification', () => {
     expect(serviceHost).not.toContain('env["HOSTNAME"] = "127.0.0.1"');
     expect(serviceHost).toContain('env["TEMP"] = env["OMNIKES_TEMP_DIR"]');
     expect(serviceHost).toContain('env["TMP"] = env["OMNIKES_TEMP_DIR"]');
+    expect(serviceHost).toContain('OMNIKES_BACKUP_DIR');
+    expect(serviceHost).toContain('PG_DUMP_PATH');
+    expect(serviceHost).toContain('PG_RESTORE_PATH');
+    expect(serviceProvisioning).toContain("Join-Path $dataRoot 'backups'");
+    const backupRoute = readFileSync(path.join(root, 'src', 'app', 'api', 'backup', 'route.ts'), 'utf8');
+    expect(backupRoute).toContain('process.env.OMNIKES_TEMP_DIR');
     const runtimeInstaller = readFileSync(path.join(installerPath, 'install-runtime.cjs'), 'utf8');
     expect(runtimeInstaller).toContain("const icacls = path.join(systemRoot, 'System32', 'icacls.exe')");
     expect(runtimeInstaller).toContain("'/inheritance:r'");
