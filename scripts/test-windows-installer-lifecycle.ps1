@@ -117,11 +117,11 @@ try {
     Write-Host 'STANDARD WINDOWS USER CAN START POSTGRESQL SERVICE: PASS'
 
     # Standard users may control service start/stop but must not read secrets.
-    $identityFile = Join-Path $programDataRoot 'license\\installation-identity.dpapi'
-    $applicationEnv = Join-Path $installDir 'app\\.env'
+    $identityFile = Join-Path $programDataRoot 'license\installation-identity.dpapi'
+    $applicationEnv = Join-Path $installDir 'app\.env'
     foreach ($protectedFile in @($identityFile, $applicationEnv)) {
       $probeCommand = "try { [System.IO.File]::ReadAllBytes('$protectedFile') | Out-Null; exit 0 } catch { exit 1 }"
-      $readProbe = Start-Process -FilePath (Join-Path $env:WINDIR 'System32\\WindowsPowerShell\\v1.0\\powershell.exe') -ArgumentList @('-NoProfile', '-Command', $probeCommand) -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
+      $readProbe = Start-Process -FilePath (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList @('-NoProfile', '-Command', $probeCommand) -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
       Assert ($readProbe.ExitCode -ne 0) "A standard Windows user could read protected OmniKes file: $protectedFile"
     }
     Write-Host 'STANDARD WINDOWS USER CANNOT READ LICENSE IDENTITY OR DATABASE CREDENTIALS: PASS'
