@@ -143,7 +143,7 @@ internal sealed class OmniKesApplicationService : ServiceBase
             }
             child.BeginOutputReadLine();
             child.BeginErrorReadLine();
-            WriteLog("Node.js application process started (PID " + child.Id + ") on 127.0.0.1:" + appPort + ".");
+            WriteLog("Node.js application process started (PID " + child.Id + ") on application port " + appPort + ".");
             child.WaitForExit();
             int exitCode = child.ExitCode;
             child.Dispose();
