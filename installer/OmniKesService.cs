@@ -102,6 +102,9 @@ internal sealed class OmniKesApplicationService : ServiceBase
             start.RedirectStandardError = true;
             var env = start.EnvironmentVariables;
             env.Remove("DATABASE_URL");
+            // Preserve Next.js default 0.0.0.0 binding for optional LAN terminals;
+            // the desktop WebView2 client still connects through 127.0.0.1.
+            env.Remove("HOSTNAME");
             env["NODE_ENV"] = "production";
             env["PATH"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32") +
                 Path.PathSeparator + Path.Combine(installRoot, "runtime", "node");
@@ -117,7 +120,6 @@ internal sealed class OmniKesApplicationService : ServiceBase
             env["OMNIKES_INSTALLATION_FINGERPRINT"] = identity.Fingerprint;
             env["OMNIKES_INSTALLATION_SECRET"] = identity.Secret;
             env["PORT"] = appPort.ToString();
-            env["HOSTNAME"] = "127.0.0.1";
             env["NODE_OPTIONS"] = "";
             Directory.CreateDirectory(env["OMNIKES_CACHE_DIR"]);
             Directory.CreateDirectory(env["OMNIKES_LOGS_DIR"]);
