@@ -329,7 +329,7 @@ try {
   $storeAfterUpgrade = Invoke-Psql $storePersistedSql
   Assert ([int]$storeAfterUpgrade -eq 1) 'In-place upgrade did not preserve the first organization and store.'
   # Verify the upgraded package has restarted its dedicated application service.
-  Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
+  if ((Get-Service -Name 'OmniKesApplication').Status -ne 'Running') { Start-Service -Name 'OmniKesApplication' -ErrorAction Stop }
   $upgradeHealthReady = $false
   for ($attempt = 0; $attempt -lt 90; $attempt++) {
     try {
