@@ -32,10 +32,22 @@ export async function GET(request: NextRequest) {
       ...organization,
     });
 
+    const expiresAt = entitlement.subscriptionExpiresAt;
+    const expiryValid = Boolean(expiresAt && expiresAt.getTime() > Date.now());
+    const knownPlan = ['OMNIKES_149', 'OMNIKES_249', 'OMNIKES_299'].includes(entitlement.subscriptionPlan || '');
+    let mode: 'FULL' | 'READ_EXPORT' | 'RESTRICTED' = 'READ_EXPORT';
+    if (entitlement.subscriptionStatus === 'LEGACY' ||
+        (entitlement.subscriptionStatus === 'FREE' && (!expiresAt || expiryValid))) {
+      mode = 'FULL';
+    } else if (['ACTIVE', 'TRIAL'].includes(entitlement.subscriptionStatus)) {
+      mode = expiryValid ? (knownPlan ? 'FULL' : 'RESTRICTED') : 'READ_EXPORT';
+    }
+
     return NextResponse.json({
       status: entitlement.subscriptionStatus,
       plan: entitlement.subscriptionPlan,
-      expiresAt: entitlement.subscriptionExpiresAt,
+      mode,
+      expiresAt,
       offlineUntil: organization.centralLicenseOfflineUntil,
       lastSyncAt: organization.centralLicenseLastSyncAt,
       activated: Boolean(organization.centralLicenseToken),
