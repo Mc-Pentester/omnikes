@@ -98,7 +98,7 @@ describe('central signed license cache', () => {
   });
 
   it('downgrades to read/export when the seven-day offline deadline passes', async () => {
-    const token = await createToken({ offlineUntil: now - 1 });
+    const token = await createToken({ offlineUntil: now - 1, iat: now - 3600 });
     const snapshot = await getEffectiveSubscriptionSnapshot(organization(token, installationId));
     expect(snapshot.subscriptionStatus).toBe('EXPIRED');
   });
