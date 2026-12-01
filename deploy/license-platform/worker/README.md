@@ -36,6 +36,42 @@ openssl pkey -in license-ed25519-private.pem -pubout -out license-ed25519-public
 
 The base64 output from the second command is the PKCS#8 private-key material expected by `LICENSE_ED25519_PRIVATE_KEY_PKCS8`. Keep the PEM private key offline as a protected backup. The public key must later be embedded in the Windows application for local signature verification; that client integration has not yet been implemented.
 
+## Windows client integration
+
+The Windows installer provisions one machine-wide installation identity under
+`%ProgramData%\\OmniKes\\license\\installation-identity.dpapi`. The file is protected with
+Windows DPAPI (LocalMachine) and its ACL permits read access to local users while
+restricting changes to SYSTEM and Administrators. The native launcher decrypts
+the identity and passes it to the local server process; the installation secret
+is not stored in the POS database or exposed to browser JavaScript.
+
+The local POS:
+- sends a best-effort heartbeat after an authenticated user opens the app, at most once per 24 hours after a successful sync;
+- verifies the Ed25519 signature and capability list before caching the signed token;
+- continues using its local database if the central service or Internet is unavailable;
+- permits full operations only until the signed seven-day offline deadline, then downgrades to historical read/export;
+- exposes code activation at **Administration → Licence**. This is separate from the platform operator's subscription administration screen.
+
+Build the Windows installer with these public configuration values:
+
+```powershell
+$env:OMNIKES_LICENSE_API_URL = "https://licenses.omnikes.com"
+$env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI = "<base64 DER SPKI public key>"
+.scripts\\package-windows.ps1
+```
+
+Generate the public-key value from the same Ed25519 private key configured in
+the Worker (the private key must never enter the repository or Windows package):
+
+```sh
+openssl pkey -in license-ed25519-private.pem -pubout -outform DER | base64
+```
+
+If the public key is not supplied at package time, central license activation
+remains disabled and the local-first trial/runtime continues to work. The
+installation identity is still provisioned so a later configured release can
+activate the same machine without creating a duplicate installation.
+
 ## Configure and deploy the Worker
 
 From this directory:
