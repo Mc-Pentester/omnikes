@@ -249,6 +249,7 @@ Copy-Item "installer\install-runtime.cjs" $installer -Force
 Copy-Item "installer\initialize-rbac.cjs" $installer -Force
 Copy-Item "config\rbac-catalog.json" (Join-Path $installer "rbac-catalog.json") -Force
 Copy-Item "installer\prepare-user-env.cjs" $installer -Force
+Copy-Item "installer\OmniKesService.cs" $installer -Force
 
 # The public key is not secret. It is embedded in the installer only when the
 # release pipeline supplies the SPKI public key corresponding to the Worker key.
@@ -309,6 +310,15 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $launcherExe)) {
   throw "Native omnikes.exe launcher compilation failed."
 }
 Write-Host "Native Windows launcher built: $launcherExe"
+
+# Run the application server under a dedicated Windows virtual service account.
+$serviceSource = Join-Path $root "installer\OmniKesService.cs"
+$serviceExe = Join-Path $installer "OmniKesService.exe"
+& $csc /nologo /target:exe /optimize+ /out:$serviceExe /reference:System.dll /reference:System.Core.dll /reference:System.ServiceProcess.dll /reference:System.Security.dll $serviceSource
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $serviceExe)) {
+  throw "OmniKes Windows application service compilation failed."
+}
+Write-Host "Dedicated Windows application service built: $serviceExe"
 
 & $iscc "/DMyAppVersion=$appVersion" "installer\OmniKes.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
