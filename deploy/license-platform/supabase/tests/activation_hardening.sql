@@ -108,7 +108,7 @@ begin
    where id = v_subscription;
 
   v_heartbeat := public.license_get_heartbeat(v_installation_key, v_secret_hash);
-  if coalesce((v_heartbeat->>'blocked')::boolean, false)
+  if not coalesce((v_heartbeat->>'blocked')::boolean, false)
      or v_heartbeat->>'reason' is distinct from 'SUBSCRIPTION_NOT_ACTIVE' then
     raise exception 'SUSPENDED_SUBSCRIPTION_NOT_BLOCKED';
   end if;
