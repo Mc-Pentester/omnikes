@@ -56,9 +56,9 @@ The base64 output from the second command is the PKCS#8 private-key material exp
 ## Windows client integration
 
 The Windows installer provisions one machine-wide installation identity under
-`%ProgramData%\\OmniKes\\license\\installation-identity.dpapi`. The file is protected with
+`%ProgramData%\OmniKes\license\installation-identity.dpapi`. The file is protected with
 Windows DPAPI (LocalMachine); its ACL grants access only to the dedicated
-`NT SERVICE\\OmniKesApplication` account, SYSTEM and local Administrators.
+`NT SERVICE\OmniKesApplication` account, SYSTEM and local Administrators.
 The Node.js server runs as that virtual service account. The native WebView2
 launcher can start the service but never reads or receives the installation
 secret. The service decrypts the identity and passes it only to its Node child
@@ -68,7 +68,7 @@ contains the local PostgreSQL credential.
 The service starts automatically with delayed startup, depends on the local
 PostgreSQL service, and has SCM recovery actions. Its cache, temporary restore
 files, logs and database backups are stored in service-protected
-`%ProgramData%\\OmniKes` directories. The server retains its existing default
+`%ProgramData%\OmniKes` directories. The server retains its existing default
 LAN binding for optional networked POS terminals; the desktop WebView2 client
 connects through `127.0.0.1`. Existing per-user cache files are left untouched.
 
