@@ -160,6 +160,7 @@ async function verifyLicenseToken(
   const now = Math.floor(Date.now() / 1000);
   if (claims.iss !== EXPECTED_ISSUER ||
       claims.aud !== EXPECTED_AUDIENCE ||
+      !['FULL', 'READ_EXPORT', 'RESTRICTED'].includes(claims.mode) ||
       claims.organizationId !== organizationId ||
       claims.installationId !== expectedInstallationId ||
       !claims.jti ||
@@ -271,10 +272,8 @@ export async function syncCentralLicense(organizationId: string, force = false) 
       centralLicenseLastSyncAt: true,
     },
   });
-  if (!organization?.centralLicenseInstallationId) {
-    return { configured: true, synced: false, reason: 'NOT_ACTIVATED' };
-  }
-  if (organization.centralLicenseInstallationId !== identity.installationId) {
+  if (organization?.centralLicenseInstallationId &&
+      organization.centralLicenseInstallationId !== identity.installationId) {
     throw new CentralLicenseError('INSTALLATION_ID_MISMATCH', 403);
   }
   if (!force && organization.centralLicenseLastSyncAt &&
@@ -306,6 +305,13 @@ export async function getEffectiveSubscriptionSnapshot(
   },
 ): Promise<SubscriptionSnapshot> {
   if (!organization.centralLicenseToken) {
+    if (organization.centralLicenseInstallationId) {
+      return {
+        subscriptionStatus: 'EXPIRED',
+        subscriptionPlan: null,
+        subscriptionExpiresAt: new Date(0),
+      };
+    }
     return {
       subscriptionStatus: organization.subscriptionStatus,
       subscriptionPlan: organization.subscriptionPlan,
