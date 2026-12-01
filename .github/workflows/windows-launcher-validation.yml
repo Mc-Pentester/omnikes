@@ -52,6 +52,7 @@ jobs:
         run: |
           $cmd = Get-Content installer\OmniKesLauncher.cmd -Raw
           $cs = Get-Content installer\OmniKesLauncher.cs -Raw
+          $iss = Get-Content installer\OmniKes.iss -Raw
           $lifecycle = Get-Content scripts\test-windows-installer-lifecycle.ps1 -Raw
           if ($cmd -match '(?im)^\s*pause\s*$') { throw "Hidden launcher still contains an interactive PAUSE." }
           foreach ($tool in @("netstat.exe", "findstr.exe", "timeout.exe", "WindowsPowerShell\v1.0\powershell.exe")) {
@@ -94,7 +95,6 @@ jobs:
           if ($cmd -match 'findstr.exe /C:"STATE"') { throw "Launcher still parses localized sc.exe service output." }
           $recovery = Get-Content installer\ensure-postgres-service.ps1 -Raw
           foreach ($state in @('Running', 'Stopped', 'StartPending', 'StopPending')) { if (-not $recovery.Contains($state)) { throw "PostgreSQL recovery helper does not handle $state." } }
-          $iss = Get-Content installer\OmniKes.iss -Raw
           if (-not $iss.Contains('ValueName: "OmniKes"')) { throw "Installer does not register automatic launch at Windows sign-in." }
           if (-not $lifecycle.Contains("NATIVE LAUNCHER CLICK-TO-RESTART AFTER SERVER STOP")) { throw "Windows lifecycle suite does not exercise native executable restart after stopping the server." }
           Write-Host "Launcher startup contract checks: PASS"
