@@ -67,7 +67,7 @@ try {
       $_.ExecutablePath -and
       [System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $nodePath -and
       $_.CommandLine -and
-      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\installer\\.\.\app\server\.js', '\app\server.js') -and
+      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\\installer\\\.\.\\app\\server\.js', '\app\server.js') -and
       $normalizedCommandLine.IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
     } |
     ForEach-Object {
@@ -80,7 +80,7 @@ try {
       $_.ExecutablePath -and
       [System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $nodePath -and
       $_.CommandLine -and
-      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\installer\\.\.\app\server\.js', '\app\server.js') -and
+      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\\installer\\\.\.\\app\\server\.js', '\app\server.js') -and
       $normalizedCommandLine.IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
     }
   if ($remainingNode) {
