@@ -73,9 +73,12 @@ begin
   select * into v_subscription
     from public.license_subscriptions
    where organization_id = v_code.organization_id
-     and status in ('ACTIVE','TRIAL','FREE','LEGACY')
      and starts_at <= now()
-     and (expires_at is null or expires_at > now())
+     and (
+       status = 'LEGACY'
+       or (status = 'FREE' and (expires_at is null or expires_at > now()))
+       or (status in ('ACTIVE','TRIAL') and expires_at > now())
+     )
    order by created_at desc, id desc
    limit 1
    for share;
