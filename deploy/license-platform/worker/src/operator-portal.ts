@@ -6,7 +6,6 @@ function escapeHtml(value: string): string {
 }
 
 export function renderOperatorPortal(actorEmail: string, nonce: string): string {
-  const actorJson = JSON.stringify(actorEmail).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="fr">
 <head>
