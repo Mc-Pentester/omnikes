@@ -144,16 +144,21 @@ export default {
         const code = typeof body.activationCode === "string" ? body.activationCode.trim() : "";
         const installationId = typeof body.installationId === "string" ? body.installationId.trim() : "";
         const fingerprint = typeof body.fingerprint === "string" ? body.fingerprint.trim() : "";
+        const installationSecret = typeof body.installationSecret === "string"
+          ? body.installationSecret.trim()
+          : "";
         const version = typeof body.appVersion === "string" ? body.appVersion : "";
         if (!/^[A-Z0-9-]{20,80}$/.test(code) ||
             !/^[A-Za-z0-9-]{20,80}$/.test(installationId) ||
-            fingerprint.length < 16 || fingerprint.length > 512) {
+            fingerprint.length < 16 || fingerprint.length > 512 ||
+            !/^[A-Za-z0-9_-]{40,100}$/.test(installationSecret)) {
           return json({ error: "INVALID_ACTIVATION_REQUEST" }, 400, allowedOrigin);
         }
         const record = await supabaseRpc(env, "license_activate_installation", {
           p_code_hash: await sha256(code),
           p_installation_key: installationId,
           p_fingerprint_hash: await sha256(fingerprint),
+          p_installation_secret_hash: await sha256(installationSecret),
           p_app_version: version.slice(0, 64),
         }) as LicenseRecord;
         const signed = await signLicense(env, record);
@@ -162,9 +167,16 @@ export default {
 
       const heartbeat = url.pathname.match(/^\/v1\/installations\/([A-Za-z0-9-]{20,80})\/heartbeat$/);
       if (request.method === "POST" && heartbeat) {
-        const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+        const installationSecret = typeof body?.installationSecret === "string"
+          ? body.installationSecret.trim()
+          : "";
+        if (!/^[A-Za-z0-9_-]{40,100}$/.test(installationSecret)) {
+          return json({ error: "INVALID_HEARTBEAT_REQUEST" }, 400, allowedOrigin);
+        }
         const record = await supabaseRpc(env, "license_get_heartbeat", {
           p_installation_key: heartbeat[1],
+          p_installation_secret_hash: await sha256(installationSecret),
         }) as LicenseRecord;
         if (record.blocked) {
           return json({ error: record.reason ?? "LICENSE_NOT_ACTIVE" }, 403, allowedOrigin);
@@ -221,8 +233,9 @@ export default {
       const known = [
         "ACTIVATION_CODE_INVALID", "SUBSCRIPTION_NOT_ACTIVE",
         "INSTALLATION_LIMIT_REACHED", "INSTALLATION_NOT_ACTIVE",
-        "INSTALLATION_ID_CONFLICT", "ACTIVATION_CODE_ALREADY_REDEEMED",
-        "INSTALLATION_NOT_FOUND", "INVALID_ACTIVATION_REQUEST",
+        "INSTALLATION_ID_CONFLICT", "INSTALLATION_SECRET_CONFLICT",
+        "ACTIVATION_CODE_ALREADY_REDEEMED", "INSTALLATION_NOT_FOUND",
+        "INSTALLATION_AUTH_FAILED", "INVALID_ACTIVATION_REQUEST",
       ];
       const code = known.find((item) => message.includes(item));
       return json({ error: code ?? "LICENSE_SERVICE_UNAVAILABLE" }, code ? 403 : 503, allowedOrigin);
