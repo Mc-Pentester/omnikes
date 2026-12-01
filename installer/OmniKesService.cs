@@ -101,6 +101,7 @@ internal sealed class OmniKesApplicationService : ServiceBase
             start.RedirectStandardOutput = true;
             start.RedirectStandardError = true;
             var env = start.EnvironmentVariables;
+            env.Remove("DATABASE_URL");
             env["NODE_ENV"] = "production";
             env["PATH"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32") +
                 Path.PathSeparator + Path.Combine(installRoot, "runtime", "node");
