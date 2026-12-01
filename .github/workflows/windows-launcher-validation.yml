@@ -1,5 +1,9 @@
 name: Windows launcher validation
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [feat/organization-tax-webview-print]
