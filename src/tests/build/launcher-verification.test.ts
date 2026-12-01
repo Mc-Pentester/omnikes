@@ -43,6 +43,7 @@ describe('Windows Launcher Verification', () => {
     expect(source).toContain('StartApplicationService');
     expect(source).not.toContain('ProtectedData.Unprotect');
     const serviceHost = readFileSync(path.join(installerPath, 'OmniKesService.cs'), 'utf8');
+    const serviceProvisioning = readFileSync(path.join(installerPath, 'ensure-application-service.ps1'), 'utf8');
     expect(serviceHost).toContain('ProtectedData.Unprotect');
     expect(serviceHost).toContain('OMNIKES_INSTALLATION_SECRET');
     expect(serviceHost).toContain('DataProtectionScope.LocalMachine');
@@ -56,11 +57,15 @@ describe('Windows Launcher Verification', () => {
     expect(serviceProvisioning).toContain("Join-Path $dataRoot 'backups'");
     const backupRoute = readFileSync(path.join(root, 'src', 'app', 'api', 'backup', 'route.ts'), 'utf8');
     expect(backupRoute).toContain('process.env.OMNIKES_TEMP_DIR');
+    const centralLicense = readFileSync(path.join(root, 'src', 'services', 'central-license.service.ts'), 'utf8');
+    const instrumentation = readFileSync(path.join(root, 'src', 'instrumentation.ts'), 'utf8');
+    expect(centralLicense).toContain('isClockRollbackDetected');
+    expect(centralLicense).toContain('centralLicenseLastObservedAt');
+    expect(instrumentation).toContain('startCentralLicenseClockMonitor');
     const runtimeInstaller = readFileSync(path.join(installerPath, 'install-runtime.cjs'), 'utf8');
     expect(runtimeInstaller).toContain("const icacls = path.join(systemRoot, 'System32', 'icacls.exe')");
     expect(runtimeInstaller).toContain("'/inheritance:r'");
     expect(runtimeInstaller).toContain("'*S-1-5-32-544:(R)'");
-    const serviceProvisioning = readFileSync(path.join(installerPath, 'ensure-application-service.ps1'), 'utf8');
     const packaging = readFileSync(path.join(root, 'scripts', 'package-windows.ps1'), 'utf8');
     expect(serviceProvisioning).toContain('NT SERVICE\\OmniKesApplication');
     expect(serviceProvisioning).toContain('LCRPLO');
