@@ -81,12 +81,12 @@ foreach ($directory in $serviceWritable) {
   if ($LASTEXITCODE -ne 0) { throw "Could not grant the application service write access to $directory." }
 }
 
-# Grant standard users only the ability to start/stop the POS service, not
-# change its executable, account, configuration, or read its protected files.
+# Grant standard users only query/start rights. They cannot stop the service,
+# change its executable/account/configuration, or read its protected files.
 $descriptor = (& $sc sdshow $serviceName | Out-String).Trim()
 $dacl = [regex]::Match($descriptor, 'D:.*?(?=S:|$)').Value
 if (-not $dacl) { throw 'Could not read the application service security descriptor.' }
-if ($dacl -notmatch '\(A;;LCRPWPLO;;;BU\)') {
+if ($dacl -notmatch '\(A;;LCRPLO;;;BU\)') {
   $updated = $descriptor -replace '^D:', 'D:(A;;RPWP;;;BU)'
   & $sc sdset $serviceName $updated | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Could not grant standard users start/stop rights on the application service.' }
