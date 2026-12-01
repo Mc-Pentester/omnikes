@@ -185,7 +185,7 @@ internal sealed class OmniKesApplicationService : ServiceBase
             }
             Thread.Sleep(1000);
         }
-        if (!stopping) throw new TimeoutException("PostgreSQL did not become ready within 60 seconds.");
+        if (!stopping) throw new System.TimeoutException("PostgreSQL did not become ready within 60 seconds.");
     }
 
     private static int ReadPort(string path, int minimum, int maximum, string name)
