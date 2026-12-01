@@ -225,6 +225,80 @@ test("operator dashboard uses the verified Access JWT email for audit context", 
   }
 });
 
+test("operator API caps every trial subscription at exactly seven days", async () => {
+  const token = await createAccessToken();
+  const originalFetch = globalThis.fetch;
+  let rpcBody = null;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/cdn-cgi/access/certs")) return certsResponse();
+    rpcBody = JSON.parse(String(init?.body ?? "{}"));
+    return new Response(JSON.stringify({ expiresAt: rpcBody.p_expires_at }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    const startsAt = "2026-12-01T12:00:00.000Z";
+    const response = await worker.fetch(
+      new Request("https://licenses.example.test/operator/organizations/11111111-1111-4111-8111-111111111111/subscriptions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...accessHeaders(token),
+        },
+        body: JSON.stringify({
+          planCode: "OMNIKES_249",
+          status: "TRIAL",
+          billingInterval: null,
+          startsAt,
+          expiresAt: "2027-01-01T12:00:00.000Z",
+          maxInstallations: 3,
+        }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 201);
+    assert.equal(rpcBody.p_expires_at, "2026-12-08T12:00:00.000Z");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("operator API rejects an active subscription without a billing interval", async () => {
+  const token = await createAccessToken();
+  const originalFetch = globalThis.fetch;
+  let supabaseCalled = false;
+  globalThis.fetch = async (input) => {
+    if (String(input).endsWith("/cdn-cgi/access/certs")) return certsResponse();
+    supabaseCalled = true;
+    return new Response("{}", { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(
+      new Request("https://licenses.example.test/operator/organizations/11111111-1111-4111-8111-111111111111/subscriptions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...accessHeaders(token),
+        },
+        body: JSON.stringify({
+          planCode: "OMNIKES_249",
+          status: "ACTIVE",
+          billingInterval: null,
+          startsAt: "2026-12-01T12:00:00.000Z",
+          expiresAt: "2027-12-01T12:00:00.000Z",
+          maxInstallations: 3,
+        }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 400);
+    assert.equal(supabaseCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("organization creation validates its payload before calling Supabase", async () => {
   const token = await createAccessToken();
   const originalFetch = globalThis.fetch;
