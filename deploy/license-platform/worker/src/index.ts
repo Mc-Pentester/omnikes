@@ -1,4 +1,5 @@
 import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements.ts";
+import { renderOperatorPortal } from "./operator-portal.ts";
 
 interface RateLimitBinding {
   limit(options: { key: string; delta?: number }): Promise<{ success: boolean }>;
@@ -389,6 +390,32 @@ export default {
         return json({ error: "OPERATOR_ACCESS_DENIED" }, 401, allowedOrigin);
       }
       const actor = email ?? "";
+
+      if (request.method === "GET" && url.pathname === "/operator/") {
+        const nonce = crypto.randomUUID().replace(/-/g, "");
+        const contentSecurityPolicy = [
+          "default-src 'none'",
+          `script-src 'nonce-${nonce}'`,
+          "style-src 'unsafe-inline'",
+          "connect-src 'self'",
+          "form-action 'self'",
+          "base-uri 'none'",
+          "object-src 'none'",
+          "frame-ancestors 'none'",
+        ].join("; ");
+        return new Response(renderOperatorPortal(actor, nonce), {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": contentSecurityPolicy,
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "no-referrer",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+          },
+        });
+      }
 
       if (request.method === "GET" && url.pathname === "/operator/dashboard") {
         const result = await supabaseRpc<unknown>(env, "license_operator_dashboard", { p_actor_email: actor });
