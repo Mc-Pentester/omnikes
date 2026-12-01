@@ -19,6 +19,7 @@ The operator code endpoint currently assumes the organization and subscription h
    - `supabase/migrations/20261201001000_license_api_atomic_functions.sql`
    - `supabase/migrations/20261201002000_harden_activation_concurrency_and_heartbeat.sql`
    - `supabase/migrations/20261201003000_bind_installations_to_secret.sql`
+   - `supabase/migrations/20261201004000_atomic_activation_code_issuance.sql`
 3. Keep the project URL and service-role key private. Never put the service-role key in the website or Windows client.
 4. Configure database backups/exports and test a restore before onboarding paying customers.
 
@@ -92,7 +93,7 @@ The activation code is returned once. Only its SHA-256 hash is stored centrally.
 - The private key is used only in the Worker; the client receives signed claims, never the signing key.
 - The service-role key is server-side only.
 - Database tables have RLS enabled and deny direct access to `anon` and `authenticated`.
-- The activation and heartbeat database operations run in PostgreSQL functions to keep activation checks and installation registration transactional.
+- The activation, heartbeat and activation-code issuance operations run in PostgreSQL functions to keep checks, state changes and audit records transactional.
 - The hardening migration serializes new registrations per organization, permits safe retries of the same redeemed activation code by the same installation, rejects reuse by another installation, and records blocked heartbeat outcomes without rolling back their audit events.
 - Heartbeats require a random per-installation secret. Only its SHA-256 hash is stored centrally; the secret must be persisted securely by the Windows client and must never be sent in a URL.
 - The current Worker does not yet include request-rate limiting, robust operator account/MFA authentication, full customer/subscription provisioning, operator revoke/list endpoints, alerting or automated backup verification.
