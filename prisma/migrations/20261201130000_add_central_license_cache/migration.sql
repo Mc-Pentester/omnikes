@@ -3,5 +3,5 @@
 alter table public.organizations
   add column if not exists "centralLicenseToken" text,
   add column if not exists "centralLicenseInstallationId" text,
-  add column if not exists "centralLicenseOfflineUntil" timestamptz,
-  add column if not exists "centralLicenseLastSyncAt" timestamptz;
+  add column if not exists "centralLicenseOfflineUntil" TIMESTAMP(3),
+  add column if not exists "centralLicenseLastSyncAt" TIMESTAMP(3);
