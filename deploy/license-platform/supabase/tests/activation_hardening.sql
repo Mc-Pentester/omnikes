@@ -175,9 +175,10 @@ begin
   -- consistently for both activation and heartbeat.
   insert into public.license_subscriptions (
     organization_id, status, plan_code, billing_interval, starts_at,
-    expires_at, max_installations, operator_override
+    expires_at, max_installations, operator_override, created_at, updated_at
   ) values (
-    v_org, 'SUSPENDED', 'OMNIKES_149', null, now(), null, 2, false
+    v_org, 'SUSPENDED', 'OMNIKES_149', null, now(), null, 2, false,
+    clock_timestamp(), clock_timestamp()
   );
 
   v_third_code_hash := encode(digest('ci-activation-code-after-suspension', 'sha256'), 'hex');
@@ -206,9 +207,10 @@ begin
 
   insert into public.license_subscriptions (
     organization_id, status, plan_code, billing_interval, starts_at,
-    expires_at, max_installations, operator_override
+    expires_at, max_installations, operator_override, created_at, updated_at
   ) values (
-    v_org, 'LEGACY', 'OMNIKES_149', null, now(), null, 3, false
+    v_org, 'LEGACY', 'OMNIKES_149', null, now(), null, 3, false,
+    clock_timestamp() + interval '1 second', clock_timestamp() + interval '1 second'
   );
 
   v_fourth_code_hash := encode(digest('ci-activation-code-legacy', 'sha256'), 'hex');
