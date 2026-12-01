@@ -1,15 +1,25 @@
 name: Windows launcher full lifecycle validation
 
-# One-shot, manual Windows package + installation test. This is deliberately
-# not triggered by ordinary pushes or pull requests.
+# Full Windows package + installation test. Run manually on demand and automatically
+# for the central-installation licensing PR that changes service isolation.
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'installer/**'
+      - 'scripts/test-windows-installer-lifecycle.ps1'
+      - 'src/services/central-license.service.ts'
+      - 'src/services/license-clock.service.ts'
+      - 'src/instrumentation.ts'
+      - '.github/workflows/windows-launcher-lifecycle-validation.yml'
 
 permissions:
   contents: read
 
 jobs:
   windows-launcher-lifecycle:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/central-installation-license-control'
     name: Build and exercise installed OmniKes launcher
     runs-on: windows-latest
     timeout-minutes: 120
@@ -19,7 +29,7 @@ jobs:
       - name: Checkout selected branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
