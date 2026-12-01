@@ -114,6 +114,8 @@ internal sealed class OmniKesApplicationService : ServiceBase
             env["OMNIKES_CACHE_DIR"] = Path.Combine(programData, "OmniKes", "cache");
             env["OMNIKES_LOGS_DIR"] = Path.Combine(programData, "OmniKes", "logs");
             env["OMNIKES_TEMP_DIR"] = Path.Combine(programData, "OmniKes", "temp");
+            env["TEMP"] = env["OMNIKES_TEMP_DIR"];
+            env["TMP"] = env["OMNIKES_TEMP_DIR"];
             env["OMNIKES_LOG_DIR"] = env["OMNIKES_LOGS_DIR"];
             env["NEXT_CACHE_DIR"] = Path.Combine(programData, "OmniKes", "next-cache");
             env["OMNIKES_INSTALLATION_ID"] = identity.InstallationId;
