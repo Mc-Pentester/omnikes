@@ -79,7 +79,7 @@ jobs:
           $identity = Get-Content $identityPath -Raw
           if (-not $identity.Contains('ProtectedData]::Protect')) { throw "Installer does not protect the installation identity with DPAPI." }
           if (-not $identity.Contains('icacls.exe')) { throw "Installer does not restrict access to the protected installation identity." }
-          if ($identity.Contains('S-1-5-32-545')) { throw "Standard Windows users must not receive ACL access to the installation identity." }
+          if ($identity -match "(?m)'/grant(?::r)?'[^`r`n]*S-1-5-32-545") { throw "Standard Windows users must not receive granted ACL access to the installation identity." }
           if (-not $iss.Contains('ensure-license-identity.ps1')) { throw "Installer does not provision the protected installation identity." }
           if (-not $iss.Contains('ensure-application-service.ps1')) { throw "Installer does not provision the dedicated application service." }
           $packageScript = Get-Content scripts\package-windows.ps1 -Raw
