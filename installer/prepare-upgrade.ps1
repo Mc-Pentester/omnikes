@@ -32,6 +32,22 @@ function Stop-ProcessesFromInstall([string]$Name, [scriptblock]$Filter, [string]
 try {
   Write-Log "Preparing safe in-place upgrade for $InstallRoot"
 
+  # Stop the application service before replacing Node/Next runtime files.
+  $applicationService = Get-Service -Name 'OmniKesApplication' -ErrorAction SilentlyContinue
+  if ($applicationService) {
+    if ($applicationService.Status -ne 'Stopped') {
+      Write-Log 'Stopping OmniKesApplication before replacing application runtime files.'
+      Stop-Service -Name 'OmniKesApplication' -Force -ErrorAction Stop
+      $applicationService = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      $applicationService.WaitForStatus(
+        [System.ServiceProcess.ServiceControllerStatus]::Stopped,
+        [TimeSpan]::FromSeconds(45)
+      )
+    }
+    $applicationService.Close()
+    Write-Log 'OmniKesApplication stopped; service registration and installation identity are preserved.'
+  }
+
   $launcherPath = Join-Path $InstallRoot 'installer\omnikes.exe'
   Stop-ProcessesFromInstall 'omnikes.exe' {
     $_.ExecutablePath -and [System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $launcherPath
