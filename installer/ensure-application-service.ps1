@@ -33,7 +33,9 @@ if (-not (Test-Path $sc) -or -not (Test-Path $icacls)) {
 $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 if (-not $existing) {
   $binaryPath = '"' + $serviceExe + '"'
-  & $sc create $serviceName 'binPath=' $binaryPath 'start=' 'auto' 'obj=' $serviceAccount 'password=' ''
+  # Register first, then assign the virtual service account after SCM knows
+  # the service name (NT SERVICE\\<ServiceName> is derived from that name).
+  & $sc create $serviceName 'binPath=' $binaryPath 'start=' 'auto'
   if ($LASTEXITCODE -ne 0) { throw "Could not register Windows service $serviceName (exit $LASTEXITCODE)." }
 }
 
