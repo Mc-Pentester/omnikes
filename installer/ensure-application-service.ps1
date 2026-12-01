@@ -7,13 +7,13 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $serviceName = 'OmniKesApplication'
-$serviceAccount = "NT SERVICE\\$serviceName"
+$serviceAccount = "NT SERVICE\$serviceName"
 $InstallRoot = [System.IO.Path]::GetFullPath($InstallRoot)
 if (-not $ProgramDataDir) { throw 'ProgramData directory is not available.' }
 $ProgramDataDir = [System.IO.Path]::GetFullPath($ProgramDataDir)
-$serviceExe = Join-Path $InstallRoot 'installer\\OmniKesService.exe'
-$appEnv = Join-Path $InstallRoot 'app\\.env'
-$identityDir = Join-Path $ProgramDataDir 'OmniKes\\license'
+$serviceExe = Join-Path $InstallRoot 'installer\OmniKesService.exe'
+$appEnv = Join-Path $InstallRoot 'app\.env'
+$identityDir = Join-Path $ProgramDataDir 'OmniKes\license'
 $identityFile = Join-Path $identityDir 'installation-identity.dpapi'
 $dataRoot = Join-Path $ProgramDataDir 'OmniKes'
 
@@ -24,8 +24,8 @@ foreach ($required in @($serviceExe, $appEnv, $identityFile,
   }
 }
 
-$sc = Join-Path $env:SystemRoot 'System32\\sc.exe'
-$icacls = Join-Path $env:SystemRoot 'System32\\icacls.exe'
+$sc = Join-Path $env:SystemRoot 'System32\sc.exe'
+$icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
 if (-not (Test-Path $sc) -or -not (Test-Path $icacls)) {
   throw 'Windows service or ACL management tools are unavailable.'
 }
@@ -74,7 +74,7 @@ foreach ($directory in $serviceWritable) {
 $descriptor = (& $sc sdshow $serviceName | Out-String).Trim()
 $dacl = [regex]::Match($descriptor, 'D:.*?(?=S:|$)').Value
 if (-not $dacl) { throw 'Could not read the application service security descriptor.' }
-if ($dacl -notmatch '\\(A;;RPWP;;;BU\\)') {
+if ($dacl -notmatch '\(A;;RPWP;;;BU\)') {
   $updated = $descriptor -replace '^D:', 'D:(A;;RPWP;;;BU)'
   & $sc sdset $serviceName $updated | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Could not grant standard users start/stop rights on the application service.' }
