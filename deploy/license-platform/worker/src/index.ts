@@ -4,6 +4,7 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   PLATFORM_OPERATOR_TOKEN: string;
+  PLATFORM_OPERATOR_ID?: string;
   LICENSE_ED25519_PRIVATE_KEY_PKCS8: string;
   ALLOWED_ORIGIN?: string;
 }
@@ -198,10 +199,9 @@ export default {
         const body = await request.json() as Record<string, unknown>;
         const organizationId = typeof body.organizationId === "string" ? body.organizationId : "";
         const expiresAt = typeof body.expiresAt === "string" ? body.expiresAt : "";
-        const operatorId = typeof body.operatorId === "string" ? body.operatorId.trim() : "";
+        const operatorId = env.PLATFORM_OPERATOR_ID?.trim() || "platform-operator";
         if (!/^[0-9a-f-]{36}$/i.test(organizationId) ||
-            !Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now() ||
-            !operatorId || operatorId.length > 120) {
+            !Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now()) {
           return json({ error: "INVALID_CODE_REQUEST" }, 400, allowedOrigin);
         }
         const rawCode = Array.from(crypto.getRandomValues(new Uint8Array(24)))
