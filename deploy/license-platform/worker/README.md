@@ -94,7 +94,7 @@ npm run deploy
 
 Set `ALLOWED_ORIGIN` in `wrangler.toml` to the exact trusted browser origin before deployment. For a custom domain, add a Worker route/custom domain in Cloudflare and update the license issuer in `src/index.ts` to that stable HTTPS origin before issuing production licenses.
 
-The operator token must be long, random, stored in a password manager and rotated if exposed. This initial bearer-token mechanism is a temporary bootstrap control, not a substitute for the final operator identity/role system with MFA.
+The audit actor is taken from the server-side `PLATFORM_OPERATOR_ID` variable (default: `platform-operator`); it is not accepted from the request body. The operator token must be long, random, stored in a password manager and rotated if exposed. This initial shared bearer-token mechanism is a temporary bootstrap control, not a substitute for the final operator identity/role system with MFA.
 
 ## API examples
 
@@ -125,8 +125,7 @@ Operator code issuance:
 ```json
 {
   "organizationId": "central-organization-uuid",
-  "expiresAt": "2027-01-01T00:00:00Z",
-  "operatorId": "platform-operator-id"
+  "expiresAt": "2027-01-01T00:00:00Z"
 }
 ```
 
