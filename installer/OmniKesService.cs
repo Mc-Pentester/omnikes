@@ -106,8 +106,11 @@ internal sealed class OmniKesApplicationService : ServiceBase
             // the desktop WebView2 client still connects through 127.0.0.1.
             env.Remove("HOSTNAME");
             env["NODE_ENV"] = "production";
+            string postgresBin = Path.Combine(installRoot, "runtime", "postgresql", "bin");
             env["PATH"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32") +
-                Path.PathSeparator + Path.Combine(installRoot, "runtime", "node");
+                Path.PathSeparator + Path.Combine(installRoot, "runtime", "node") + Path.PathSeparator + postgresBin;
+            env["PG_DUMP_PATH"] = Path.Combine(postgresBin, "pg_dump.exe");
+            env["PG_RESTORE_PATH"] = Path.Combine(postgresBin, "pg_restore.exe");
             env["ComSpec"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "cmd.exe");
             env["OMNIKES_HOME"] = installRoot;
             env["OMNIKES_DATA_DIR"] = Path.Combine(programData, "OmniKes");
