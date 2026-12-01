@@ -63,7 +63,7 @@ describe('Windows Launcher Verification', () => {
     const serviceProvisioning = readFileSync(path.join(installerPath, 'ensure-application-service.ps1'), 'utf8');
     const packaging = readFileSync(path.join(root, 'scripts', 'package-windows.ps1'), 'utf8');
     expect(serviceProvisioning).toContain('NT SERVICE\\OmniKesApplication');
-    expect(serviceProvisioning).toContain('RPWP');
+    expect(serviceProvisioning).toContain('LCRPLO');
     expect(serviceProvisioning).toContain('installation-identity.dpapi');
     expect(serviceProvisioning).toContain("app\\.env");
     expect(packaging).toContain('OmniKesService.cs');
@@ -104,7 +104,7 @@ describe('Windows Launcher Verification', () => {
     expect(serviceHost).toContain('ServiceBase.Run');
     expect(serviceHost).toContain('DataProtectionScope.LocalMachine');
     expect(provisioning).toContain('NT SERVICE\\OmniKesApplication');
-    expect(provisioning).toContain('RPWP');
+    expect(provisioning).toContain('LCRPLO');
     expect(provisioning).toContain('installation-identity.dpapi');
   });
 
