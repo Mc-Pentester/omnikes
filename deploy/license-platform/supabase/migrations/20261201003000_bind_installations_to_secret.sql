@@ -9,6 +9,11 @@ alter table public.license_subscriptions
   add constraint license_subscriptions_status_check
   check (status in ('TRIAL','ACTIVE','FREE','LEGACY','SUSPENDED','EXPIRED','CANCELLED'));
 
+-- Remove the pre-secret RPC signatures from the previous migration. They
+-- must not remain callable after per-installation authentication is enabled.
+drop function if exists public.license_activate_installation(text,text,text,text);
+drop function if exists public.license_get_heartbeat(text);
+
 alter table public.license_installations
   add column if not exists installation_secret_hash text;
 
