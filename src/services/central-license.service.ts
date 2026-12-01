@@ -79,7 +79,7 @@ export function startCentralLicenseClockMonitor() {
   };
 
   void advanceCheckpoint();
-  const timer = setInterval(() => { void advanceCheckpoint(); }, 15_000);
+  const timer = setInterval(() => { void advanceCheckpoint(); }, 60_000);
   timer.unref?.();
 }
 
