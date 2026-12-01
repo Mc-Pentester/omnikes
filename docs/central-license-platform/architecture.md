@@ -1,0 +1,81 @@
+# OmniKes Central License Platform
+
+## Status
+
+Architecture baseline for the first real-customer deployment. This document does not claim that a hosted service is deployed or that local OmniKes installations are already enforcing central licenses.
+
+## Hosting target
+
+- Public site: existing GitHub Pages site; it remains a static marketing/download site.
+- License API: Cloudflare Workers (HTTPS API).
+- Central data store: Supabase PostgreSQL.
+- Local POS database: remains local and independent. The central service must never store or modify sales, inventory, customer, or cashier data.
+
+The API and database are separate deployable components. Provider-specific adapters must remain behind a small license-service boundary so the hosting provider can be changed without reinstalling customer POS systems.
+
+## Initial operating policy
+
+- Activation: customer account or activation code; first release uses an operator-issued, single-use activation code bound to an organization.
+- Offline allowance: 7 days after the last successful signed license refresh.
+- Installation limit: determined by subscription plan, with an operator override.
+- Expiration or suspension: switch commercial capabilities to read/export; never delete, encrypt, or block access to customer business data.
+- Revocation: takes effect at the next successful API synchronization. It cannot be instantaneous while an installation is offline.
+- Initial activation requires internet access. Normal POS sales and local workflows must not depend on API availability.
+
+## Central data model
+
+The central database owns only commercial/licensing metadata:
+
+- organizations: central customer identity and stable organization key;
+- subscriptions: plan, status, effective dates, billing interval and installation allowance;
+- installations: stable installation ID, organization, fingerprint hash, application version, status, first activation and last successful sync;
+- activation_codes: one-time code hash, organization, expiry and redemption state;
+- license_events: append-only audit events for activation, renewal, suspension and revocation.
+
+No local user password, session token, customer record, sale, inventory item or payment data is copied to the central database.
+
+## License security
+
+- Sign license claims with Ed25519 on the server.
+- Keep the private signing key only in the hosting provider's secret store; never commit it or include it in the Windows installer.
+- Embed only the public verification key in the Windows application.
+- Claims must include license ID, organization ID, installation ID, plan, granted capabilities, issued-at, expires-at and offline-until timestamps.
+- Bind each license to the installation ID. Do not use a hardware serial number as the sole identity.
+- Reject malformed, expired, wrong-installation or invalid-signature licenses.
+- Protect activation and heartbeat endpoints with rate limits and request validation.
+- Store only hashes of activation codes and installation fingerprints.
+
+## API contract (target)
+
+- POST /v1/activations: redeem an operator-issued activation code and register an installation.
+- POST /v1/installations/{installationId}/heartbeat: validate subscription state and issue a refreshed signed license.
+- GET /v1/installations/{installationId}: operator-only installation detail.
+- POST /v1/installations/{installationId}/revoke: operator-only revocation.
+- POST /v1/activation-codes: operator-only one-time activation-code issuance.
+
+All operator endpoints require platform-operator authentication and must write an audit event. Tenant administrator permissions are not sufficient.
+
+## First-customer deployment gates
+
+Do not invite paying customers until all gates pass:
+
+1. Central database is deployed with backups and a tested restore procedure.
+2. API is deployed with HTTPS, secrets configured, rate limits and health monitoring.
+3. Operator authentication and audit logging are verified.
+4. Activation, duplicate activation, installation-limit, renewal, suspension and revocation tests pass.
+5. Windows client verifies Ed25519 signatures locally and enforces the 7-day offline allowance.
+6. Offline sales continue during API outage; after the grace period, only the configured read/export behavior is applied.
+7. Existing installations are migrated through an explicit opt-in activation flow. No automatic DB rewrite or data migration is permitted.
+
+## Free-tier operational warning
+
+Free hosting can be used for an initial cohort, but it is not an availability guarantee. The API may cold-start, the database may pause, and free-tier backup/retention guarantees may be limited. A missed heartbeat must not stop checkout. Before scaling, budget for always-on compute, managed backups, monitoring and a documented recovery process.
+
+## Rollout sequence
+
+1. Create the central schema and isolated API.
+2. Implement operator-only customer/subscription/activation-code management.
+3. Implement activation and signed-license issuance.
+4. Integrate local verification and offline enforcement into the Windows client.
+5. Add operator dashboard views for installations and audit events.
+6. Deploy to free hosting, run a closed pilot, then onboard real customers gradually.
