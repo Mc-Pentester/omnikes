@@ -22,7 +22,9 @@ Operator endpoints (all protected by Cloudflare Access and an email allowlist):
 
 ### Operator authentication
 
-The Worker trusts the `cf-access-authenticated-user-email` identity header only behind a Cloudflare Access protected custom domain. Configure an Access application and policy requiring MFA, then set `PLATFORM_OPERATOR_EMAILS` to a comma-separated allowlist of operator email addresses. The Worker has `workers_dev = false` so the unprotected workers.dev hostname is not exposed. Do not add a public bypass route. The service-role key and signing key remain Worker secrets; they are never returned to the browser. Operator identity is derived from the Access header, never accepted from request bodies.
+Every `/operator/*` request must carry a Cloudflare Access `Cf-Access-Jwt-Assertion`. The Worker downloads the Access JWKS from the configured team domain, verifies the RS256 signature, issuer, application audience, subject and token time claims, then checks the verified JWT email against `PLATFORM_OPERATOR_EMAILS`. The legacy `cf-access-authenticated-user-email` header is ignored; a caller cannot gain access by spoofing it. If the JWT, key endpoint, issuer or audience configuration is missing or invalid, access fails closed.
+
+Create a Cloudflare Access application for the Worker custom domain and a policy requiring MFA. Configure `CF_ACCESS_TEAM_DOMAIN` with the exact HTTPS team issuer (for example `https://example.cloudflareaccess.com`) and `CF_ACCESS_AUD` with that Access application's audience tag. Set `PLATFORM_OPERATOR_EMAILS` to a comma-separated allowlist of operator email addresses. The Worker has `workers_dev = false` so the unprotected workers.dev hostname is not exposed. Do not add a public bypass route. The service-role key and signing key remain Worker secrets; they are never returned to the browser.
 
 ## Provision a dedicated Supabase project
 
@@ -49,20 +51,30 @@ openssl pkey -in license-ed25519-private.pem -outform DER | tail -c 48 | base64
 openssl pkey -in license-ed25519-private.pem -pubout -out license-ed25519-public.pem
 ```
 
-The base64 output from the second command is the PKCS#8 private-key material expected by `LICENSE_ED25519_PRIVATE_KEY_PKCS8`. Keep the PEM private key offline as a protected backup. The public key must later be embedded in the Windows application for local signature verification; that client integration has not yet been implemented.
+The base64 output from the second command is the PKCS#8 private-key material expected by `LICENSE_ED25519_PRIVATE_KEY_PKCS8`. Keep the PEM private key offline as a protected backup. The matching public key is embedded in the Windows package and verified locally by `src/services/central-license.service.ts`; the private signing key remains exclusively in the Worker.
 
 ## Windows client integration
 
 The Windows installer provisions one machine-wide installation identity under
 `%ProgramData%\\OmniKes\\license\\installation-identity.dpapi`. The file is protected with
-Windows DPAPI (LocalMachine) and its ACL permits read access to local users while
-restricting changes to SYSTEM and Administrators. The native launcher decrypts
-the identity and passes it to the local server process; the installation secret
-is not stored in the POS database or exposed to browser JavaScript.
+Windows DPAPI (LocalMachine); its ACL grants access only to the dedicated
+`NT SERVICE\\OmniKesApplication` account, SYSTEM and local Administrators.
+The Node.js server runs as that virtual service account. The native WebView2
+launcher can start the service but never reads or receives the installation
+secret. The service decrypts the identity and passes it only to its Node child
+process. The application's `.env` file is similarly protected because it
+contains the local PostgreSQL credential.
+
+The service starts automatically with delayed startup, depends on the local
+PostgreSQL service, and has SCM recovery actions. Its cache, temporary restore
+files, logs and database backups are stored in service-protected
+`%ProgramData%\\OmniKes` directories. The server retains its existing default
+LAN binding for optional networked POS terminals; the desktop WebView2 client
+connects through `127.0.0.1`. Existing per-user cache files are left untouched.
 
 The local POS:
 - sends a best-effort heartbeat after an authenticated user opens the app and every 24 hours while it remains open; successful syncs are also throttled server-side to once per 24 hours;
-- verifies the Ed25519 signature and capability list before caching the signed token;
+- verifies the Ed25519 signature, issuer, audience, organization, installation, expiry and capability list before caching the signed token;
 - continues using its local database if the central service or Internet is unavailable;
 - permits full operations only until the signed seven-day offline deadline, then downgrades to historical read/export;
 - exposes code activation at **Administration → Licence**. This is separate from the platform operator's subscription administration screen.
@@ -102,6 +114,8 @@ npm install
 npx wrangler secret put SUPABASE_URL
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 npx wrangler secret put PLATFORM_OPERATOR_EMAILS
+npx wrangler secret put CF_ACCESS_TEAM_DOMAIN
+npx wrangler secret put CF_ACCESS_AUD
 npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8
 npm run deploy
 ```
@@ -154,7 +168,7 @@ The activation code is returned once. Only its SHA-256 hash is stored centrally.
 - The hardening migration serializes new registrations per organization, permits safe retries of the same redeemed activation code by the same installation, rejects reuse by another installation, and records blocked heartbeat outcomes without rolling back their audit events.
 - Heartbeats require a random per-installation secret. Only its SHA-256 hash is stored centrally; the secret must be persisted securely by the Windows client and must never be sent in a URL.
 - The Worker includes organization/subscription provisioning, installation listing/revocation and audit APIs. Cloudflare Access MFA is a deployment prerequisite, not enabled automatically by the code. Request-rate limiting, alerting, operator role separation and automated backup verification remain rollout tasks.
-- The Windows POS application does not yet verify these signatures or enforce the seven-day offline allowance. Do not treat an API response as effective license enforcement until that client work and tests are complete.
+- The Windows POS verifies signed tokens locally and enforces the seven-day offline allowance. Production rollout still requires a deployed Worker/Supabase project, a production signing key, Cloudflare Access MFA policy, and end-to-end installation testing.
 - A heartbeat outage must never block checkout. Local license verification and offline policy must be implemented and tested before production activation is enabled.
 - The Worker now signs the same capability codes and plan levels as `src/services/subscription-entitlement.service.ts`: Essentiel (149), Professionnel (249), Entreprise (299), perpetual/time-limited FREE, and grandfathered LEGACY. Expired, cancelled, suspended or unprovisioned subscriptions receive only `data.read` and `data.export`; unknown active plan codes fail closed.
 - The local Windows client must still verify the signature and enforce the signed capability set, including the seven-day offline transition to read/export.
