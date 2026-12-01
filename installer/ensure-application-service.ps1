@@ -1,0 +1,90 @@
+param(
+  [Parameter(Mandatory = $true)][string]$InstallRoot,
+  [string]$ProgramDataDir = $env:ProgramData
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$serviceName = 'OmniKesApplication'
+$serviceAccount = "NT SERVICE\\$serviceName"
+$InstallRoot = [System.IO.Path]::GetFullPath($InstallRoot)
+if (-not $ProgramDataDir) { throw 'ProgramData directory is not available.' }
+$ProgramDataDir = [System.IO.Path]::GetFullPath($ProgramDataDir)
+$serviceExe = Join-Path $InstallRoot 'installer\\OmniKesService.exe'
+$appEnv = Join-Path $InstallRoot 'app\\.env'
+$identityDir = Join-Path $ProgramDataDir 'OmniKes\\license'
+$identityFile = Join-Path $identityDir 'installation-identity.dpapi'
+$dataRoot = Join-Path $ProgramDataDir 'OmniKes'
+
+foreach ($required in @($serviceExe, $appEnv, $identityFile,
+    (Join-Path $dataRoot 'app-port.txt'), (Join-Path $dataRoot 'postgresql-port.txt'))) {
+  if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+    throw "Required OmniKes service input is missing: $required"
+  }
+}
+
+$sc = Join-Path $env:SystemRoot 'System32\\sc.exe'
+$icacls = Join-Path $env:SystemRoot 'System32\\icacls.exe'
+if (-not (Test-Path $sc) -or -not (Test-Path $icacls)) {
+  throw 'Windows service or ACL management tools are unavailable.'
+}
+
+$existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+if (-not $existing) {
+  $binaryPath = '"' + $serviceExe + '"'
+  & $sc create $serviceName 'binPath=' $binaryPath 'start=' 'auto' 'obj=' $serviceAccount 'password=' ''
+  if ($LASTEXITCODE -ne 0) { throw "Could not register Windows service $serviceName (exit $LASTEXITCODE)." }
+}
+
+& $sc config $serviceName 'binPath=' ('"' + $serviceExe + '"') 'start=' 'delayed-auto' 'obj=' $serviceAccount 'password=' '' 'depend=' 'OmniKesPostgreSQL'
+if ($LASTEXITCODE -ne 0) { throw "Could not configure Windows service $serviceName (exit $LASTEXITCODE)." }
+& $sc sidtype $serviceName 'unrestricted' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not enable the service SID for $serviceName." }
+& $sc failure $serviceName 'reset=' '86400' 'actions=' 'restart/5000/restart/15000/restart/30000'
+if ($LASTEXITCODE -ne 0) { throw "Could not configure automatic recovery for $serviceName." }
+
+# The service account can read packaged runtime files. User accounts retain no
+# access to the installation identity or the database credential file.
+& $icacls $InstallRoot '/grant' "${serviceAccount}:(OI)(CI)(RX)" '/T' '/C' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not grant the application service read access to packaged files.' }
+
+& $icacls $appEnv '/inheritance:r' '/grant:r' '*S-1-5-18:(R)' '*S-1-5-32-544:(R)' "${serviceAccount}:(R)" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the OmniKes application environment file.' }
+
+& $icacls $identityDir '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' "${serviceAccount}:(OI)(CI)(F)" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the installation identity directory to the service and system administrators.' }
+& $icacls $identityFile '/inheritance:r' '/grant:r' '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' "${serviceAccount}:(R)" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the protected installation identity.' }
+
+$serviceWritable = @(
+  (Join-Path $dataRoot 'logs'),
+  (Join-Path $dataRoot 'cache'),
+  (Join-Path $dataRoot 'temp'),
+  (Join-Path $dataRoot 'next-cache')
+)
+foreach ($directory in $serviceWritable) {
+  New-Item -ItemType Directory -Path $directory -Force | Out-Null
+  & $icacls $directory '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' "${serviceAccount}:(OI)(CI)(M)" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Could not grant the application service write access to $directory." }
+}
+
+# Grant standard users only the ability to start/stop the POS service, not
+# change its executable, account, configuration, or read its protected files.
+$descriptor = (& $sc sdshow $serviceName | Out-String).Trim()
+$dacl = [regex]::Match($descriptor, 'D:.*?(?=S:|$)').Value
+if (-not $dacl) { throw 'Could not read the application service security descriptor.' }
+if ($dacl -notmatch '\\(A;;RPWP;;;BU\\)') {
+  $updated = $descriptor -replace '^D:', 'D:(A;;RPWP;;;BU)'
+  & $sc sdset $serviceName $updated | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'Could not grant standard users start/stop rights on the application service.' }
+}
+
+$service = Get-Service -Name $serviceName
+if ($service.Status -ne 'Running') {
+  Start-Service -Name $serviceName
+  $service = Get-Service -Name $serviceName
+  $service.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(30))
+}
+$service.Close()
+Write-Host 'OmniKes dedicated application service registered, secured, and running.'
