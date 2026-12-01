@@ -79,7 +79,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not grant the application service read a
 & $icacls $appEnv '/inheritance:r' '/grant:r' '*S-1-5-18:(R)' '*S-1-5-32-544:(R)' "${serviceAccount}:(R)" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the OmniKes application environment file.' }
 
-& $icacls $identityDir '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' "${serviceAccount}:(OI)(CI)(F)" | Out-Null
+& $icacls $identityDir '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' "${serviceAccount}:(OI)(CI)(RX)" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the installation identity directory to the service and system administrators.' }
 & $icacls $identityFile '/inheritance:r' '/grant:r' '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' "${serviceAccount}:(R)" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the protected installation identity.' }
@@ -111,8 +111,13 @@ foreach ($directory in $serviceWritable) {
 $descriptor = (& $sc sdshow $serviceName | Out-String).Trim()
 $dacl = [regex]::Match($descriptor, 'D:.*?(?=S:|$)').Value
 if (-not $dacl) { throw 'Could not read the application service security descriptor.' }
-if ($dacl -notmatch '\(A;;LCRPLO;;;BU\)') {
-  $updated = $descriptor -replace '^D:', 'D:(A;;LCRPLO;;;BU)'
+$userAllowAces = [regex]::Matches($dacl, '\(A;;[^)]*;;;BU\)')
+$hasExpectedUserAce = $userAllowAces.Count -eq 1 -and $userAllowAces[0].Value -eq '(A;;LCRPLO;;;BU)'
+if (-not $hasExpectedUserAce) {
+  # Remove any older BUILTIN\Users allow ACE (including legacy stop rights),
+  # then grant only query, interrogate and start permissions.
+  $updated = [regex]::Replace($descriptor, '\(A;;[^)]*;;;BU\)', '')
+  $updated = $updated -replace '^D:', 'D:(A;;LCRPLO;;;BU)'
   & $sc sdset $serviceName $updated | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Could not grant standard users query/start rights on the application service.' }
 }
