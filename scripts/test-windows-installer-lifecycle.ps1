@@ -126,13 +126,46 @@ try {
     }
     Write-Host 'STANDARD WINDOWS USER CANNOT READ LICENSE IDENTITY OR DATABASE CREDENTIALS: PASS'
 
-    # Run in the current elevated installer-test process so the exit code and
-    # Service Control Manager diagnostic are captured in the lifecycle log.
+    # PostgreSQL restart can stop its dependent application service. Recover it
+    # and prove the health endpoint is live before issuing any stop request.
     $adminIdentity = (& whoami.exe 2>&1 | Out-String).Trim()
+    $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+    if ($appServiceState.Status -ne 'Running') {
+      Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
+    }
+    $appRecovered = $false
+    for ($attempt = 0; $attempt -lt 90; $attempt++) {
+      $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      try {
+        $appHealth = Invoke-WebRequest -Uri "$baseUrl/api/health" -UseBasicParsing -TimeoutSec 2
+        if ($appServiceState.Status -eq 'Running' -and $appHealth.StatusCode -eq 200) {
+          $appRecovered = $true
+          break
+        }
+      } catch {}
+      Start-Sleep -Seconds 1
+    }
+    Assert $appRecovered 'OmniKesApplication did not recover after PostgreSQL restart; refusing to stop a non-running service.'
+
+    # Verify the effective descriptor returned by SCM, not just the intended
+    # installer command. Standard users must not receive stop/change rights.
     $serviceSecurityDescriptor = (& $scExe sdshow OmniKesApplication 2>&1 | Out-String).Trim()
+    Assert ($LASTEXITCODE -eq 0) "Could not read OmniKesApplication service DACL: $serviceSecurityDescriptor"
+    $daclMatch = [regex]::Match($serviceSecurityDescriptor, 'D:.*?(?=S:|$)')
+    Assert $daclMatch.Success "SCM returned no readable DACL for OmniKesApplication: $serviceSecurityDescriptor"
+    $actualDacl = $daclMatch.Value
+    Assert ($actualDacl.Contains('(A;;GA;;;BA)')) "Administrators lack full service rights. Actual DACL: $actualDacl"
+    Assert ($actualDacl.Contains('(A;;GA;;;SY)')) "LocalSystem lacks full service rights. Actual DACL: $actualDacl"
+    Assert ($actualDacl.Contains('(A;;LCRPLO;;;BU)')) "BUILTIN\\Users do not have the expected query/start/interrogate rights. Actual DACL: $actualDacl"
+    $usersAllowAces = [regex]::Matches($actualDacl, '\\(A;;[^)]*;;;BU\\)')
+    Assert ($usersAllowAces.Count -eq 1 -and $usersAllowAces[0].Value -eq '(A;;LCRPLO;;;BU)') "BUILTIN\\Users have unexpected additional service rights. Actual DACL: $actualDacl"
+    Write-Host "OMNIKES APPLICATION SERVICE DACL VERIFIED: $actualDacl"
+
+    # This stop is now meaningful: SCM and the health endpoint both confirmed
+    # that OmniKesApplication is running.
     $stopAppOutput = & $scExe stop OmniKesApplication 2>&1
     $stopAppExitCode = $LASTEXITCODE
-    Assert ($stopAppExitCode -eq 0) ("Administrator '$adminIdentity' could not stop OmniKesApplication (sc.exe exit $stopAppExitCode). SCM output: $($stopAppOutput | Out-String). Service DACL: $serviceSecurityDescriptor")
+    Assert ($stopAppExitCode -eq 0) ("Administrator '$adminIdentity' could not stop running OmniKesApplication (sc.exe exit $stopAppExitCode). SCM output: $($stopAppOutput | Out-String). Service DACL: $serviceSecurityDescriptor")
     $appServiceStopped = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
       $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
