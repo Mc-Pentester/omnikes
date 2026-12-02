@@ -91,8 +91,13 @@ if (-not $existing) {
   if ($LASTEXITCODE -ne 0) { throw "Could not register Windows service $serviceName (exit $LASTEXITCODE)." }
 }
 
-& $sc config $serviceName 'binPath=' ('"' + $serviceExe + '"') 'start=' 'delayed-auto' 'obj=' $serviceAccount 'password=' '' 'depend=' 'OmniKesPostgreSQL'
-if ($LASTEXITCODE -ne 0) { throw "Could not configure Windows service $serviceName (exit $LASTEXITCODE)." }
+# A virtual service account (NT SERVICE\\<name>) has no password. Omitting
+# password= is required: passing an empty native argument makes sc.exe config
+# reject the command with ERROR_INVALID_COMMAND_LINE (1639).
+$configOutput = & $sc config $serviceName 'binPath=' ('"' + $serviceExe + '"') 'start=' 'delayed-auto' 'obj=' $serviceAccount 'depend=' 'OmniKesPostgreSQL' 2>&1
+$configExitCode = $LASTEXITCODE
+Write-Diagnostic ("SC config exit={0}; output={1}" -f $configExitCode, (($configOutput | Out-String).Trim()))
+if ($configExitCode -ne 0) { throw "Could not configure Windows service $serviceName (exit $configExitCode): $configOutput" }
 & $sc sidtype $serviceName 'unrestricted' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not enable the service SID for $serviceName." }
 & $sc failure $serviceName 'reset=' '86400' 'actions=' 'restart/5000/restart/15000/restart/30000'
