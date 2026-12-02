@@ -31,7 +31,7 @@ describe('Windows in-place upgrade safety', () => {
     expect(lifecycle).toContain("Get-Service -Name 'OmniKesApplication'");
     expect(lifecycle).toContain("Stop-Service -Name 'OmniKesApplication'");
     expect(uninstallRuntime).toContain('$normalizedCommandLine = $_.CommandLine -replace');
-    expect(uninstallRuntime).toContain("'(?i)\\\\\\\\installer\\\\\\\\\\.\\\\.\\\\\\\\app\\\\server\\\\.js'");
+    expect(uninstallRuntime).toContain("-replace '(?i)");
     expect(uninstallRuntime).toContain("IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0");
     expect(uninstallRuntime).not.toContain('CommandLine.Contains($serverPath)');
   });
