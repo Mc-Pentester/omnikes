@@ -83,7 +83,7 @@ try {
   Assert (-not (Test-Path $installDir)) 'Silent installation without acceptance created the installation directory.'
   Install-OmniKes
   # Validate the installer-applied DACL before testing service recovery.
-  $initialDescriptor = (& (Join-Path $env:WINDIR 'System32\\sc.exe') sdshow OmniKesApplication 2>&1 | Out-String).Trim()
+  $initialDescriptor = (& (Join-Path $env:WINDIR 'System32\sc.exe') sdshow OmniKesApplication 2>&1 | Out-String).Trim()
   Assert ($LASTEXITCODE -eq 0) "Could not read initial OmniKesApplication DACL: $initialDescriptor"
   $initialMatch = [regex]::Match($initialDescriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
   Assert $initialMatch.Success "SCM returned no initial OmniKesApplication DACL: $initialDescriptor"
