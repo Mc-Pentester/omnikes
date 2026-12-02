@@ -1,5 +1,16 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+vi.mock('@omnikes/lib/prisma', () => ({
+  prisma: {
+    $queryRaw: vi.fn(async () => [{ observedAt: new Date(0) }]),
+    $executeRaw: vi.fn(async () => 1),
+    organization: { update: vi.fn(async () => ({})) },
+  },
+}));
 import {
   getEffectiveSubscriptionSnapshot,
 } from '@omnikes/services/central-license.service';
@@ -14,8 +25,11 @@ const now = Math.floor(Date.now() / 1000);
 const subscriptionExpiresAt = new Date((now + 30 * 86400) * 1000).toISOString();
 let privateKey: CryptoKey;
 let publicKeySpki = '';
+let licenseStateDirectory = '';
 
 beforeAll(async () => {
+  licenseStateDirectory = mkdtempSync(path.join(tmpdir(), 'omnikes-license-clock-test-'));
+  process.env.OMNIKES_LICENSE_STATE_DIR = licenseStateDirectory;
   const pair = await webcrypto.subtle.generateKey(
     { name: 'Ed25519' },
     true,
@@ -29,6 +43,10 @@ beforeAll(async () => {
   process.env.OMNIKES_INSTALLATION_ID = installationId;
   process.env.OMNIKES_INSTALLATION_FINGERPRINT = 'A'.repeat(43);
   process.env.OMNIKES_INSTALLATION_SECRET = 'B'.repeat(43);
+});
+
+afterAll(() => {
+  if (licenseStateDirectory) rmSync(licenseStateDirectory, { recursive: true, force: true });
 });
 
 async function createToken(overrides: Record<string, unknown> = {}) {
