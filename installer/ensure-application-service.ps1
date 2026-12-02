@@ -119,18 +119,15 @@ foreach ($directory in $serviceWritable) {
 # Grant standard users only query/start rights. They cannot stop the service,
 # change its executable/account/configuration, or read its protected files.
 $descriptor = (& $sc sdshow $serviceName | Out-String).Trim()
-$dacl = [regex]::Match($descriptor, 'D:.*?(?=S:|$)').Value
-if (-not $dacl) { throw 'Could not read the application service security descriptor.' }
-$userAllowAces = [regex]::Matches($dacl, '\(A;;[^)]*;;;BU\)')
-$hasExpectedUserAce = $userAllowAces.Count -eq 1 -and $userAllowAces[0].Value -eq '(A;;LCRPLO;;;BU)'
-if (-not $hasExpectedUserAce) {
-  # Remove any older BUILTIN\Users allow ACE (including legacy stop rights),
-  # then grant only query, interrogate and start permissions.
-  $updated = [regex]::Replace($descriptor, '\(A;;[^)]*;;;BU\)', '')
-  $updated = $updated -replace '^D:', 'D:(A;;LCRPLO;;;BU)'
-  & $sc sdset $serviceName $updated | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'Could not grant standard users query/start rights on the application service.' }
-}
+$daclMatch = [regex]::Match($descriptor, 'D:.*?(?=S:|$)')
+if (-not $daclMatch.Success) { throw 'Could not read the application service security descriptor.' }
+
+# Rebuild the allow entries deliberately: administrators and LocalSystem retain
+# full service control, while ordinary users receive query/interrogate/start only.
+$serviceDacl = 'D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;LCRPLO;;;BU)'
+$updated = $descriptor.Substring(0, $daclMatch.Index) + $serviceDacl + $descriptor.Substring($daclMatch.Index + $daclMatch.Length)
+& $sc sdset $serviceName $updated | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not apply the restricted application service security descriptor.' }
 
 $service = Get-Service -Name $serviceName
 if ($service.Status -ne 'Running') {
