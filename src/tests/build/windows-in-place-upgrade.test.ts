@@ -30,7 +30,8 @@ describe('Windows in-place upgrade safety', () => {
   it('stops the dedicated application service before upgrade and only matches the bundled Node process during uninstall', () => {
     expect(lifecycle).toContain("Get-Service -Name 'OmniKesApplication'");
     expect(lifecycle).toContain("Stop-Service -Name 'OmniKesApplication'");
-    expect(uninstallRuntime).toContain(String.raw`-replace '(?i)\\\\installer\\\\\\.\\.\\\\app\\\\server\\.js'`);
+    expect(uninstallRuntime).toContain('$normalizedCommandLine = $_.CommandLine -replace');
+    expect(uninstallRuntime).toContain("'(?i)\\\\\\\\installer\\\\\\\\\\.\\\\.\\\\\\\\app\\\\server\\\\.js'");
     expect(uninstallRuntime).toContain("IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0");
     expect(uninstallRuntime).not.toContain('CommandLine.Contains($serverPath)');
   });
