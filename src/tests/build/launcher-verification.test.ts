@@ -73,7 +73,11 @@ describe('Windows Launcher Verification', () => {
     const packaging = readFileSync(path.join(root, 'scripts', 'package-windows.ps1'), 'utf8');
     expect(serviceProvisioning).toContain('NT SERVICE\\OmniKesApplication');
     expect(serviceProvisioning).toContain('LCRPLO');
-    expect(serviceProvisioning).not.toContain('RPWP');
+    const serviceDacl = serviceProvisioning.match(/\$serviceDacl\s*=\s*'([^']+)'/)?.[1] ?? '';
+    expect(serviceDacl).toContain('(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)');
+    expect(serviceDacl).toContain('(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)');
+    expect(serviceDacl).toContain('(A;;LCRPLO;;;BU)');
+    expect(serviceDacl).not.toMatch(/\(A;;[^)]*RPWP[^)]*;;;BU\)/);
     expect(serviceProvisioning).toContain('${serviceAccount}:(OI)(CI)(RX)');
     expect(serviceProvisioning).toContain('legacyBackupDir');
     expect(serviceProvisioning).toContain('Get-FileHash');
