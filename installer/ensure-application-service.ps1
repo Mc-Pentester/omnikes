@@ -122,12 +122,23 @@ $descriptor = (& $sc sdshow $serviceName | Out-String).Trim()
 $daclMatch = [regex]::Match($descriptor, 'D:.*?(?=S:|$)')
 if (-not $daclMatch.Success) { throw 'Could not read the application service security descriptor.' }
 
-# Rebuild the allow entries deliberately: administrators and LocalSystem retain
-# full service control, while ordinary users receive query/interrogate/start only.
-$serviceDacl = 'D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;LCRPLO;;;BU)'
+# Rebuild the allow entries deliberately. GenericAll (GA) maps to the complete
+# SERVICE_ALL_ACCESS mask for administrators and LocalSystem. BUILTIN\Users
+# receive only query-status, start, and interrogate rights (never stop/change).
+$serviceDacl = 'D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;LCRPLO;;;BU)'
 $updated = $descriptor.Substring(0, $daclMatch.Index) + $serviceDacl + $descriptor.Substring($daclMatch.Index + $daclMatch.Length)
-& $sc sdset $serviceName $updated | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Could not apply the restricted application service security descriptor.' }
+$sdsetOutput = & $sc sdset $serviceName $updated 2>&1
+$sdsetExitCode = $LASTEXITCODE
+if ($sdsetExitCode -ne 0) {
+  throw "Could not apply the restricted application service security descriptor (sc.exe exit $sdsetExitCode): $sdsetOutput"
+}
+
+# Read the descriptor back from SCM. Do not silently continue if Windows did
+# not persist the intended access rules.
+$verifiedDescriptor = (& $sc sdshow $serviceName | Out-String).Trim()
+if (-not $verifiedDescriptor.Contains($serviceDacl)) {
+  throw "Windows did not persist the expected OmniKes service DACL. Actual descriptor: $verifiedDescriptor"
+}
 
 $service = Get-Service -Name $serviceName
 if ($service.Status -ne 'Running') {
