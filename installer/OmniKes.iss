@@ -152,7 +152,7 @@ var
   DiagnosticScript: string;
   DiagnosticLog: string;
   ResultFile: string;
-  ResultContents: string;
+  ResultContents: AnsiString;
 begin
   if CurStep = ssInstall then
     RecordLicenseAcceptance();
