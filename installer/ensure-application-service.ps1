@@ -135,10 +135,16 @@ if ($sdsetExitCode -ne 0) {
 
 # Read the descriptor back from SCM. Do not silently continue if Windows did
 # not persist the intended access rules.
-$verifiedDescriptor = (& $sc sdshow $serviceName | Out-String).Trim()
-if (-not $verifiedDescriptor.Contains($serviceDacl)) {
-  throw "Windows did not persist the expected OmniKes service DACL. Actual descriptor: $verifiedDescriptor"
+$verifiedDescriptor = (& $sc sdshow $serviceName 2>&1 | Out-String).Trim()
+$verifiedDaclMatch = [regex]::Match($verifiedDescriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+if (-not $verifiedDaclMatch.Success) {
+  throw "Windows returned no readable DACL after securing OmniKes service. Actual descriptor: $verifiedDescriptor"
 }
+$verifiedDacl = $verifiedDaclMatch.Value.Trim()
+if ($verifiedDacl -cne $serviceDacl) {
+  throw "Windows did not persist the exact OmniKes service DACL. Expected: $serviceDacl Actual: $verifiedDacl"
+}
+Write-Host "OMNIKES APPLICATION SERVICE DACL APPLIED AND VERIFIED: $verifiedDacl"
 
 $service = Get-Service -Name $serviceName
 if ($service.Status -ne 'Running') {
