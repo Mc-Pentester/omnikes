@@ -119,7 +119,7 @@ foreach ($directory in $serviceWritable) {
 # Grant standard users only query/start rights. They cannot stop the service,
 # change its executable/account/configuration, or read its protected files.
 $descriptor = (& $sc sdshow $serviceName | Out-String).Trim()
-$daclMatch = [regex]::Match($descriptor, 'D:.*?(?=S:|$)')
+$daclMatch = [regex]::Match($descriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
 if (-not $daclMatch.Success) { throw 'Could not read the application service security descriptor.' }
 
 # Rebuild the allow entries deliberately. GenericAll (GA) maps to the complete
