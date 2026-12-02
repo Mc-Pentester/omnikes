@@ -491,9 +491,14 @@ try {
     }
   }
   $scExe = Join-Path $env:WINDIR 'System32\sc.exe'
-  foreach ($scArguments in @(@('qc','OmniKesApplication'), @('queryex','OmniKesApplication'), @('sdshow','OmniKesApplication'))) {
-    Add-Content -LiteralPath $logFile -Value ("=== sc.exe " + ($scArguments -join ' '))
-    & $scExe @scArguments 2>&1 | Add-Content -LiteralPath $logFile
+  $scDiagnostics = @(
+    @{ Name = 'qc'; Arguments = @('qc', 'OmniKesApplication') },
+    @{ Name = 'queryex'; Arguments = @('queryex', 'OmniKesApplication') },
+    @{ Name = 'sdshow'; Arguments = @('sdshow', 'OmniKesApplication') }
+  )
+  foreach ($scDiagnostic in $scDiagnostics) {
+    Add-Content -LiteralPath $logFile -Value ("=== sc.exe " + $scDiagnostic.Name + " OmniKesApplication")
+    & $scExe @($scDiagnostic.Arguments) 2>&1 | Add-Content -LiteralPath $logFile
     Add-Content -LiteralPath $logFile -Value ("sc.exe exit code: " + $LASTEXITCODE)
   }
   throw

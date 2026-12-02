@@ -23,10 +23,15 @@ if ($service) {
   $lines.Add('Win32_Service: NOT FOUND')
 }
 
-foreach ($arguments in @(@('qc', 'OmniKesApplication'), @('queryex', 'OmniKesApplication'), @('sdshow', 'OmniKesApplication'))) {
-  $output = & $sc @arguments 2>&1
+$commands = @(
+  @{ Name = 'qc'; Arguments = @('qc', 'OmniKesApplication') },
+  @{ Name = 'queryex'; Arguments = @('queryex', 'OmniKesApplication') },
+  @{ Name = 'sdshow'; Arguments = @('sdshow', 'OmniKesApplication') }
+)
+foreach ($command in $commands) {
+  $output = & $sc @($command.Arguments) 2>&1
   $exitCode = $LASTEXITCODE
-  $lines.Add('sc.exe ' + ($arguments -join ' ') + ' exit=' + $exitCode)
+  $lines.Add('sc.exe ' + $command.Name + ' OmniKesApplication exit=' + $exitCode)
   foreach ($line in @($output)) { $lines.Add([string]$line) }
 }
 $lines.Add('=== END APPLICATION SERVICE DIAGNOSTIC ===')
