@@ -157,8 +157,7 @@ try {
     Assert ($actualDacl.Contains('(A;;GA;;;BA)')) "Administrators lack full service rights. Actual DACL: $actualDacl"
     Assert ($actualDacl.Contains('(A;;GA;;;SY)')) "LocalSystem lacks full service rights. Actual DACL: $actualDacl"
     Assert ($actualDacl.Contains('(A;;LCRPLO;;;BU)')) "BUILTIN\\Users do not have the expected query/start/interrogate rights. Actual DACL: $actualDacl"
-    $usersAllowAces = [regex]::Matches($actualDacl, '\\(A;;[^)]*;;;BU\\)')
-    Assert ($usersAllowAces.Count -eq 1 -and $usersAllowAces[0].Value -eq '(A;;LCRPLO;;;BU)') "BUILTIN\\Users have unexpected additional service rights. Actual DACL: $actualDacl"
+    Assert ($actualDacl -eq 'D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;LCRPLO;;;BU)') "OmniKesApplication DACL contains unexpected or excessive ACEs. Actual DACL: $actualDacl"
     Write-Host "OMNIKES APPLICATION SERVICE DACL VERIFIED: $actualDacl"
 
     # This stop is now meaningful: SCM and the health endpoint both confirmed
