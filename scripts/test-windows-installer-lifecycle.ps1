@@ -126,8 +126,13 @@ try {
     }
     Write-Host 'STANDARD WINDOWS USER CANNOT READ LICENSE IDENTITY OR DATABASE CREDENTIALS: PASS'
 
-    $stopAppService = Start-Process -FilePath $scExe -ArgumentList @('stop', 'OmniKesApplication') -Wait -PassThru -WindowStyle Hidden
-    Assert ($stopAppService.ExitCode -eq 0) 'Administrator could not stop the OmniKes application service for the standard-user start test.'
+    # Run in the current elevated installer-test process so the exit code and
+    # Service Control Manager diagnostic are captured in the lifecycle log.
+    $adminIdentity = (& whoami.exe 2>&1 | Out-String).Trim()
+    $serviceSecurityDescriptor = (& $scExe sdshow OmniKesApplication 2>&1 | Out-String).Trim()
+    $stopAppOutput = & $scExe stop OmniKesApplication 2>&1
+    $stopAppExitCode = $LASTEXITCODE
+    Assert ($stopAppExitCode -eq 0) ("Administrator '$adminIdentity' could not stop OmniKesApplication (sc.exe exit $stopAppExitCode). SCM output: $($stopAppOutput | Out-String). Service DACL: $serviceSecurityDescriptor")
     $appServiceStopped = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
       $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
