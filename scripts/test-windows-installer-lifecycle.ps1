@@ -481,6 +481,21 @@ try {
   Write-Host 'WINDOWS INSTALLER LIFECYCLE: PASS'
 } catch {
   $_ | Out-String | Add-Content -LiteralPath $logFile
+  foreach ($diagnosticPath in @(
+    (Join-Path $programDataRoot 'logs\ensure-application-service.log'),
+    (Join-Path $programDataRoot 'logs\application-service-lifecycle.log')
+  )) {
+    if (Test-Path -LiteralPath $diagnosticPath) {
+      Add-Content -LiteralPath $logFile -Value ("=== DIAGNOSTIC: " + $diagnosticPath)
+      Get-Content -LiteralPath $diagnosticPath -Tail 250 | Add-Content -LiteralPath $logFile
+    }
+  }
+  $scExe = Join-Path $env:WINDIR 'System32\sc.exe'
+  foreach ($scArguments in @(@('qc','OmniKesApplication'), @('queryex','OmniKesApplication'), @('sdshow','OmniKesApplication'))) {
+    Add-Content -LiteralPath $logFile -Value ("=== sc.exe " + ($scArguments -join ' '))
+    & $scExe @scArguments 2>&1 | Add-Content -LiteralPath $logFile
+    Add-Content -LiteralPath $logFile -Value ("sc.exe exit code: " + $LASTEXITCODE)
+  }
   throw
 } finally {
   if ($clarodaroProcess -and -not $clarodaroProcess.HasExited) {

@@ -1,6 +1,8 @@
 param(
   [Parameter(Mandatory = $true)][string]$InstallRoot,
-  [string]$ProgramDataDir = $env:ProgramData
+  [string]$ProgramDataDir = $env:ProgramData,
+  [string]$DiagnosticLog = '',
+  [string]$ResultFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,6 +18,26 @@ $appEnv = Join-Path $InstallRoot 'app\.env'
 $identityDir = Join-Path $ProgramDataDir 'OmniKes\license'
 $identityFile = Join-Path $identityDir 'installation-identity.dpapi'
 $dataRoot = Join-Path $ProgramDataDir 'OmniKes'
+if ([string]::IsNullOrWhiteSpace($DiagnosticLog)) {
+  $DiagnosticLog = Join-Path $dataRoot 'logs\ensure-application-service.log'
+}
+if ([string]::IsNullOrWhiteSpace($ResultFile)) {
+  $ResultFile = Join-Path $dataRoot 'logs\ensure-application-service.success'
+}
+$diagnosticDirectory = Split-Path -Parent $DiagnosticLog
+New-Item -ItemType Directory -Path $diagnosticDirectory -Force | Out-Null
+Remove-Item -LiteralPath $ResultFile -Force -ErrorAction SilentlyContinue
+function Write-Diagnostic([string]$Message) {
+  $entry = '[' + (Get-Date).ToString('o') + '] ' + $Message
+  Add-Content -LiteralPath $DiagnosticLog -Value $entry -Encoding UTF8
+}
+trap {
+  try { Write-Diagnostic ('FATAL: ' + ($_ | Out-String).Trim()) } catch {}
+  throw
+}
+Write-Diagnostic '=== ENSURE APPLICATION SERVICE START ==='
+Write-Diagnostic ("PowerShell={0}; PID={1}; Identity={2}; Elevated={3}" -f $PSVersionTable.PSVersion, $PID, [Security.Principal.WindowsIdentity]::GetCurrent().Name, ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
+Write-Diagnostic ("InstallRoot={0}; ProgramDataDir={1}; ScriptPath={2}; ResultFile={3}" -f $InstallRoot, $ProgramDataDir, $PSCommandPath, $ResultFile)
 
 # Preserve backups created by older per-user/server launches. Copy them into
 # the service-owned ProgramData directory; never move or delete the originals.
@@ -118,7 +140,11 @@ foreach ($directory in $serviceWritable) {
 
 # Grant standard users only query/start rights. They cannot stop the service,
 # change its executable/account/configuration, or read its protected files.
-$descriptor = (& $sc sdshow $serviceName | Out-String).Trim()
+Write-Diagnostic ("Service existence before DACL: " + [bool](Get-Service -Name $serviceName -ErrorAction SilentlyContinue))
+$descriptor = (& $sc sdshow $serviceName 2>&1 | Out-String).Trim()
+$sdshowBeforeExit = $LASTEXITCODE
+Write-Diagnostic ("SC sdshow BEFORE sdset exit={0}; output={1}" -f $sdshowBeforeExit, $descriptor)
+if ($sdshowBeforeExit -ne 0) { throw "sc.exe sdshow before DACL update failed (exit $sdshowBeforeExit): $descriptor" }
 $daclMatch = [regex]::Match($descriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
 if (-not $daclMatch.Success) { throw 'Could not read the application service security descriptor.' }
 
@@ -127,8 +153,10 @@ if (-not $daclMatch.Success) { throw 'Could not read the application service sec
 # receive only query-status, start, and interrogate rights (never stop/change).
 $serviceDacl = 'D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;LCRPLO;;;BU)'
 $updated = $descriptor.Substring(0, $daclMatch.Index) + $serviceDacl + $descriptor.Substring($daclMatch.Index + $daclMatch.Length)
+Write-Diagnostic ("SC sdset requested descriptor: " + $updated)
 $sdsetOutput = & $sc sdset $serviceName $updated 2>&1
 $sdsetExitCode = $LASTEXITCODE
+Write-Diagnostic ("SC sdset exit={0}; output={1}" -f $sdsetExitCode, (($sdsetOutput | Out-String).Trim()))
 if ($sdsetExitCode -ne 0) {
   throw "Could not apply the restricted application service security descriptor (sc.exe exit $sdsetExitCode): $sdsetOutput"
 }
@@ -136,6 +164,9 @@ if ($sdsetExitCode -ne 0) {
 # Read the descriptor back from SCM. Do not silently continue if Windows did
 # not persist the intended access rules.
 $verifiedDescriptor = (& $sc sdshow $serviceName 2>&1 | Out-String).Trim()
+$verifiedSdshowExitCode = $LASTEXITCODE
+Write-Diagnostic ("SC sdshow AFTER sdset exit={0}; output={1}" -f $verifiedSdshowExitCode, $verifiedDescriptor)
+if ($verifiedSdshowExitCode -ne 0) { throw "sc.exe sdshow after DACL update failed (exit $verifiedSdshowExitCode): $verifiedDescriptor" }
 $verifiedDaclMatch = [regex]::Match($verifiedDescriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
 if (-not $verifiedDaclMatch.Success) {
   throw "Windows returned no readable DACL after securing OmniKes service. Actual descriptor: $verifiedDescriptor"
@@ -176,4 +207,8 @@ if (-not $healthReady) {
   throw "OmniKes application service did not become healthy within 90 seconds. Review $dataRoot\logs\application-service.log."
 }
 
+Write-Diagnostic ("Service healthy; final state={0}" -f (Get-Service -Name $serviceName).Status)
+Set-Content -LiteralPath $ResultFile -Value 'OMNIKES_APPLICATION_SERVICE_CONFIGURATION_SUCCESS' -Encoding ASCII
+Write-Diagnostic ("SUCCESS marker written: " + $ResultFile)
+Write-Diagnostic '=== ENSURE APPLICATION SERVICE COMPLETE ==='
 Write-Host 'OmniKes dedicated application service registered, secured, and healthy.'

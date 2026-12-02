@@ -40,6 +40,7 @@ Source: "..\installer\uninstall-runtime.ps1"; DestDir: "{app}\installer"; Flags:
 Source: "..\installer\prepare-upgrade.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\installer\ensure-license-identity.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\installer\ensure-application-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "..\installer\diagnose-application-service.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
 Name: "{commonappdata}\OmniKes"
@@ -148,6 +149,10 @@ var
   PowerShellExe: string;
   IdentityScript: string;
   ServiceScript: string;
+  DiagnosticScript: string;
+  DiagnosticLog: string;
+  ResultFile: string;
+  ResultContents: string;
 begin
   if CurStep = ssInstall then
     RecordLicenseAcceptance();
@@ -179,14 +184,33 @@ begin
     if ResultCode <> 0 then
       RaiseException('La protection de l’identité d’installation OmniKès a échoué (code ' + IntToStr(ResultCode) + ').');
 
+    DiagnosticLog := ExpandConstant('{commonappdata}\OmniKes\logs\ensure-application-service.log');
+    ResultFile := ExpandConstant('{commonappdata}\OmniKes\logs\ensure-application-service.success');
+    if not ForceDirectories(ExtractFileDir(DiagnosticLog)) then
+      RaiseException('Impossible de créer le dossier des journaux de diagnostic du service OmniKès.');
+    DeleteFile(ResultFile);
     ExtractTemporaryFile('ensure-application-service.ps1');
     ServiceScript := ExpandConstant('{tmp}\ensure-application-service.ps1');
     if not Exec(PowerShellExe,
-      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ServiceScript + '" -InstallRoot "' + ExpandConstant('{app}') + '" -ProgramDataDir "' + ExpandConstant('{commonappdata}') + '"',
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ServiceScript + '" -InstallRoot "' + ExpandConstant('{app}') + '" -ProgramDataDir "' + ExpandConstant('{commonappdata}') + '" -DiagnosticLog "' + DiagnosticLog + '" -ResultFile "' + ResultFile + '"',
       ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-      RaiseException('Impossible de configurer le service applicatif sécurisé OmniKès.');
+      RaiseException('Impossible de lancer la configuration du service applicatif sécurisé OmniKès. Consultez ' + DiagnosticLog + '.');
     if ResultCode <> 0 then
-      RaiseException('La configuration du service applicatif OmniKès a échoué (code ' + IntToStr(ResultCode) + ').');
+      RaiseException('La configuration du service applicatif OmniKès a échoué (code ' + IntToStr(ResultCode) + '). Consultez ' + DiagnosticLog + '.');
+    if not FileExists(ResultFile) then
+      RaiseException('Le script de configuration du service OmniKès a retourné le code 0 sans écrire son marqueur de succès. Consultez ' + DiagnosticLog + '.');
+    if not LoadStringFromFile(ResultFile, ResultContents) or
+      (Trim(ResultContents) <> 'OMNIKES_APPLICATION_SERVICE_CONFIGURATION_SUCCESS') then
+      RaiseException('Le marqueur de succès du service OmniKès est invalide. Consultez ' + DiagnosticLog + '.');
+
+    ExtractTemporaryFile('diagnose-application-service.ps1');
+    DiagnosticScript := ExpandConstant('{tmp}\diagnose-application-service.ps1');
+    if not Exec(PowerShellExe,
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + DiagnosticScript + '" -Phase "before-webview2" -LogFile "' + ExpandConstant('{commonappdata}\OmniKes\logs\application-service-lifecycle.log') + '"',
+      ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('Impossible de capturer l’état du service OmniKès avant WebView2.');
+    if ResultCode <> 0 then
+      RaiseException('La capture de diagnostic du service OmniKès avant WebView2 a échoué (code ' + IntToStr(ResultCode) + ').');
 
     WebView2Installer := ExpandConstant('{app}\installer\MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
     if not FileExists(WebView2Installer) then
@@ -195,6 +219,13 @@ begin
       RaiseException('Impossible de lancer l’installation du runtime Microsoft WebView2.');
     if (ResultCode <> 0) and (ResultCode <> 3010) then
       RaiseException('L’installation du runtime Microsoft WebView2 a échoué (code ' + IntToStr(ResultCode) + ').');
+
+    if not Exec(PowerShellExe,
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + DiagnosticScript + '" -Phase "after-webview2" -LogFile "' + ExpandConstant('{commonappdata}\OmniKes\logs\application-service-lifecycle.log') + '"',
+      ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('Impossible de capturer l’état du service OmniKès après WebView2.');
+    if ResultCode <> 0 then
+      RaiseException('La capture de diagnostic du service OmniKès après WebView2 a échoué (code ' + IntToStr(ResultCode) + ').');
   end;
 end;
 
