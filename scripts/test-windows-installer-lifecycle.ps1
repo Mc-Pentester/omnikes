@@ -158,7 +158,7 @@ try {
     # installer command. Standard users must not receive stop/change rights.
     $serviceSecurityDescriptor = (& $scExe sdshow OmniKesApplication 2>&1 | Out-String).Trim()
     Assert ($LASTEXITCODE -eq 0) "Could not read OmniKesApplication service DACL: $serviceSecurityDescriptor"
-    $daclMatch = [regex]::Match($serviceSecurityDescriptor, 'D:.*?(?=S:|$)')
+    $daclMatch = [regex]::Match($serviceSecurityDescriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
     Assert $daclMatch.Success "SCM returned no readable DACL for OmniKesApplication: $serviceSecurityDescriptor"
     $actualDacl = $daclMatch.Value
     Assert ($actualDacl.Contains('(A;;GA;;;BA)')) "Administrators lack full service rights. Actual DACL: $actualDacl"
