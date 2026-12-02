@@ -27,12 +27,12 @@ describe('Windows in-place upgrade safety', () => {
     expect(prepare).not.toContain('sc.exe delete');
   });
 
-  it('normalizes the launcher-relative server path before matching only the bundled OmniKes Node process', () => {
-    for (const script of [lifecycle, uninstallRuntime]) {
-      expect(script).toContain(String.raw`-replace '(?i)\\installer\\\.\.\\app\\server\.js'`);
-      expect(script).toContain("IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0");
-      expect(script).not.toContain('CommandLine.Contains($serverPath)');
-    }
+  it('stops the dedicated application service before upgrade and only matches the bundled Node process during uninstall', () => {
+    expect(lifecycle).toContain("Get-Service -Name 'OmniKesApplication'");
+    expect(lifecycle).toContain("Stop-Service -Name 'OmniKesApplication'");
+    expect(uninstallRuntime).toContain(String.raw`-replace '(?i)\\\\installer\\\\\\.\\.\\\\app\\\\server\\.js'`);
+    expect(uninstallRuntime).toContain("IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0");
+    expect(uninstallRuntime).not.toContain('CommandLine.Contains($serverPath)');
   });
 
   it('passes PostgreSQL SQL through a UTF-8 file to preserve quoted identifiers on Windows', () => {
