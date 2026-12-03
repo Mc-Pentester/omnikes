@@ -21,11 +21,16 @@ Ce guide déploie uniquement le service de licences. Il ne déploie pas le POS e
 | Portail opérateur | Servi par le Worker à `/operator/` | Provisionnement et gestion des licences, protégé par Cloudflare Access |
 | POS client | Windows, PostgreSQL local | Données commerciales locales, indépendantes du service central |
 
-Domaine API prévu : `https://licenses.omnikes.com`. Le code de signature émet actuellement ce domaine comme valeur `iss`. Il faut donc utiliser ce domaine exact avant toute émission de licence de production. Ne pas émettre de jeton de production depuis un domaine provisoire.
+**Le domaine personnalisé n'est pas un prérequis technique.** Le Worker et le client utilisent deux notions distinctes :
+- l'URL de transport (`OMNIKES_LICENSE_API_URL`), qui peut temporairement être l'URL Cloudflare `workers.dev` ;
+- l'émetteur stable des jetons (`iss`), qui reste volontairement `https://licenses.omnikes.com` dans le Worker et dans le vérificateur Windows.
+
+L'issuer est ici un identifiant logique stable, pas l'adresse à laquelle le client doit envoyer ses requêtes. Ne pas le modifier lors du passage de `workers.dev` au domaine personnalisé : les jetons déjà signés continueront ainsi à être vérifiables. Garder la même paire de clés de signature pendant cette migration. Le domaine officiel reste recommandé avant une exploitation commerciale durable.
 
 ## 2. Pré-requis à obtenir avant toute commande de déploiement
 
-- Accès administrateur à un compte Cloudflare contrôlant `omnikes.com` et les DNS.
+- Accès à un compte Cloudflare avec Workers et Zero Trust/Access activés. **Aucun achat de domaine n'est requis pour la phase temporaire** ; le sous-domaine `workers.dev` du compte suffit.
+- Pour la phase finale uniquement : accès DNS au domaine choisi (par exemple `omnikes.com`).
 - Accès à un projet Supabase dédié, créé uniquement pour les licences OmniKès.
 - Une adresse e-mail professionnelle pour le compte opérateur, à provisionner dans le fournisseur d'identité Cloudflare.
 - Un poste sécurisé avec OpenSSL, Node.js 22 ou plus récent, npm et Wrangler 4.
@@ -74,16 +79,29 @@ openssl pkey -in license-ed25519-private.pem -pubout -outform DER | base64
 - Ne pas confondre la clé publique SPKI avec la clé privée PKCS#8.
 - Vérifier la correspondance de la paire avant de poursuivre. Prévoir une procédure de rotation et de reconstruction des installateurs avant toute perte de clé.
 
-## 5. Configurer Cloudflare et le domaine API
+## 5. Configurer Cloudflare sans domaine personnalisé
 
-1. Dans Cloudflare, rattacher `licenses.omnikes.com` au Worker `omnikes-license-api` comme domaine personnalisé ou route Worker HTTPS.
-2. Vérifier que le certificat TLS est actif et que le domaine pointe vers le Worker. Le fichier `wrangler.toml` désactive `workers.dev` : ne pas réactiver un endpoint public de contournement.
-3. Garder l'issuer JWT applicatif sur `https://licenses.omnikes.com`, identique au domaine déclaré dans les claims `iss` du Worker.
-4. Vérifier que les quatre bindings de rate limiting déclarés dans `wrangler.toml` sont bien créés et actifs. Les limites sont approximatives par emplacement Cloudflare, pas un quota global strict.
-5. Créer une application Cloudflare Access qui protège les chemins `/operator` et `/operator/*` sur le domaine API. Ne pas protéger les routes machine `/v1/activations` et `/v1/installations/*/heartbeat` par une authentification interactive.
-6. Configurer une politique Access qui exige MFA et n'autorise que l'adresse opérateur approuvée. L'issuer de l'équipe doit être l'URL HTTPS `https://<equipe>.cloudflareaccess.com`.
-7. Copier l'audience exacte de cette application Access. Ne pas utiliser l'audience d'une autre application.
-8. Le Worker vérifie la signature RS256, issuer, audience, claims temporels et l'e-mail autorisé. Un échec d'authentification doit rester refusé.
+### 5.1 Phase temporaire sur workers.dev
+
+1. Dans Cloudflare, ouvrir **Workers & Pages** et vérifier/choisir le sous-domaine `workers.dev` du compte. Cloudflare attribue au Worker l'adresse `https://<nom-du-worker>.<sous-domaine-du-compte>.workers.dev`.
+2. Le dépôt fournit `deploy/license-platform/worker/wrangler.temporary.toml`, qui active `workers_dev = true` pour ce déploiement temporaire. Le fichier de production `wrangler.toml` reste en `workers_dev = false`.
+3. Déployer le Worker avec ce fichier temporaire (voir section 6), puis relever l'URL exacte affichée par Wrangler ou le tableau de bord. Ne pas deviner le sous-domaine du compte.
+4. Créer une application Cloudflare Access de type **Self-hosted** qui protège uniquement le chemin `/operator` et `/operator/*` de ce hostname `workers.dev`. Les routes machine `/v1/activations` et `/v1/installations/*/heartbeat` doivent rester accessibles sans connexion interactive ; vérifier explicitement qu'elles ne sont pas couvertes par une règle Access plus large.
+5. Configurer une politique Access exigeant MFA et n'autorisant que l'adresse opérateur approuvée. L'issuer de l'équipe doit être l'URL HTTPS `https://<equipe>.cloudflareaccess.com`. Copier l'audience exacte de cette application.
+6. Dans **Workers & Pages → omnikes-license-api → Settings / Domains & Routes** (ou l'onglet Access selon l'interface), vérifier que l'accès opérateur est bien protégé sur le hostname `workers.dev`. Cloudflare documente la protection d'un hostname `workers.dev` et des chemins par Access.
+7. Ne jamais activer une règle Access qui bloque les routes machine, et ne jamais laisser `/operator` accessible sans Access. Le Worker vérifie en plus la signature RS256, issuer, audience, claims temporels et l'e-mail autorisé ; l'échec d'authentification doit rester refusé.
+
+Cette URL temporaire convient au développement et à la préproduction. Cloudflare indique que `workers.dev` est destiné aux projets personnels/de loisir et recommande un domaine personnalisé ou une route Worker pour les services critiques : ne pas en faire l'adresse commerciale permanente.
+
+### 5.2 Passage ultérieur au domaine officiel
+
+1. Quand le domaine sera acquis et ajouté à Cloudflare, rattacher `licenses.omnikes.com` au **même Worker** comme Custom Domain.
+2. Vérifier le certificat TLS et le routage HTTPS avant de changer les clients.
+3. Conserver strictement `iss = https://licenses.omnikes.com`, la clé privée Worker et la clé publique embarquée dans les clients. Ne pas régénérer la paire pendant cette migration.
+4. Ajouter/protéger les chemins opérateur du domaine officiel par Cloudflare Access (MFA + allowlist). Vérifier que les routes machine restent publiques.
+5. Mettre à jour `OMNIKES_LICENSE_API_URL` pour les nouvelles installations et versions clientes. Garder temporairement l'ancienne URL `workers.dev` active pour les installations déjà déployées ; ne la désactiver qu'après migration vérifiée de tous les clients concernés.
+
+Le changement d'URL de transport n'invalide pas les jetons déjà émis puisque leur issuer, leur audience et leur clé de signature restent inchangés.
 
 ## 6. Configurer les secrets et déployer le Worker
 
@@ -98,24 +116,28 @@ npx wrangler login
 
 Avant le déploiement, vérifier le compte Cloudflare actif et le domaine cible. Définir `ALLOWED_ORIGIN` dans `wrangler.toml` à l'origine exacte du site public autorisé ; ne pas utiliser `*` en production.
 
-Enregistrer les secrets de production avec Wrangler (les valeurs sont saisies de façon interactive et ne doivent pas apparaître dans les arguments shell ou l'historique) :
+Pour le déploiement temporaire, enregistrer les secrets sur le Worker avec le fichier temporaire. Les valeurs sont saisies de façon interactive et ne doivent pas apparaître dans les arguments shell ou l'historique :
 
 ```sh
-npx wrangler secret put SUPABASE_URL
-npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-npx wrangler secret put PLATFORM_OPERATOR_EMAILS
-npx wrangler secret put CF_ACCESS_TEAM_DOMAIN
-npx wrangler secret put CF_ACCESS_AUD
-npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8
+npx wrangler secret put SUPABASE_URL --config wrangler.temporary.toml
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config wrangler.temporary.toml
+npx wrangler secret put PLATFORM_OPERATOR_EMAILS --config wrangler.temporary.toml
+npx wrangler secret put CF_ACCESS_TEAM_DOMAIN --config wrangler.temporary.toml
+npx wrangler secret put CF_ACCESS_AUD --config wrangler.temporary.toml
+npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8 --config wrangler.temporary.toml
 ```
 
 Vérifier chaque secret dans le tableau de bord Cloudflare sans afficher ni copier sa valeur. Ne pas mettre ces valeurs dans `[vars]`, `.dev.vars` versionné, GitHub Variables ou l'installateur.
 
-Déployer seulement après validation de la base, du domaine, de la politique Access et des bindings :
+Déployer la phase temporaire seulement après validation de la base, du hostname `workers.dev`, de la politique Access et des bindings :
 
 ```sh
-npm run deploy
+npx wrangler deploy --config wrangler.temporary.toml
 ```
+
+L'URL exacte est affichée par Wrangler. Elle suit normalement le format `https://omnikes-license-api.<sous-domaine-du-compte>.workers.dev`. Remplacer les exemples de ce guide par la valeur réellement affichée ; ne pas inventer le sous-domaine du compte.
+
+Pour la phase officielle, après rattachement de `licenses.omnikes.com`, utiliser le fichier `wrangler.toml` (qui conserve `workers_dev = false`) et `npm run deploy`. Ne pas lancer cette commande de production avant la configuration du Custom Domain et d'Access.
 
 Puis contrôler :
 
@@ -129,12 +151,14 @@ Puis contrôler :
 
 Dans les paramètres du dépôt GitHub, créer les **Repository Variables** publiques suivantes :
 
-- `OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com`
+- `OMNIKES_LICENSE_API_URL=https://omnikes-license-api.<sous-domaine-du-compte>.workers.dev` pour la préproduction temporaire ; remplacer par `https://licenses.omnikes.com` lors de la migration officielle.
 - `OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=<clé publique DER/SPKI base64>`
 
 Ces deux valeurs ne sont pas secrètes. Ne jamais créer de variable ou de secret contenant la clé privée Ed25519 dans le workflow de build.
 
-Après déploiement API et recette initiale, produire un installateur de préproduction intégrant la clé publique correspondante. Vérifier que l'installateur ne contient ni clé privée, ni clé service-role, ni mot de passe Supabase, ni secret opérateur.
+Après déploiement API et recette initiale, produire un installateur de préproduction intégrant la clé publique correspondant à la clé privée installée dans ce Worker. La variable `OMNIKES_LICENSE_API_URL` doit contenir l'URL `workers.dev` exacte pendant cette phase. Vérifier que l'installateur ne contient ni clé privée, ni clé service-role, ni mot de passe Supabase, ni secret opérateur.
+
+**Continuité lors du changement de domaine :** garder la même paire Ed25519 et le même `iss` stable. Modifier uniquement l'URL API dans les nouveaux builds. Les clients déjà installés continueront d'utiliser leur ancienne URL tant qu'elle reste active ; prévoir leur mise à jour avant de désactiver `workers.dev`.
 
 Ne pas activer les clients existants automatiquement. Toute activation d'une installation existante doit être explicite et opt-in ; aucune réécriture de base POS ne doit être déclenchée par le déploiement central.
 
@@ -181,7 +205,8 @@ Toute défaillance de sécurité, de signature, de séparation des données ou d
 Le lancement n'est autorisé que lorsque les points suivants sont tous vrais :
 
 - [ ] Projet Supabase dédié, migrations vérifiées, sauvegarde et restauration testées.
-- [ ] Worker déployé sur le domaine HTTPS officiel.
+- [ ] Worker temporaire déployé sur `workers.dev` et URL exacte vérifiée (préproduction seulement).
+- [ ] Worker déplacé ensuite sur le domaine HTTPS officiel avant lancement commercial durable.
 - [ ] Secrets vérifiés et clé privée absente du dépôt et des builds.
 - [ ] Cloudflare Access avec MFA, compte opérateur réel et allowlist minimale.
 - [ ] Rate limits et alertes opérationnels.
@@ -189,3 +214,9 @@ Le lancement n'est autorisé que lorsque les points suivants sont tous vrais :
 - [ ] Recette complète de la section 8 réussie.
 - [ ] Plan de support, de récupération et de rotation des clés documenté.
 - [ ] Autorisation explicite du propriétaire avant l'activation de clients payants.
+
+
+## Références Cloudflare
+
+- [Workers.dev — sous-domaines et utilisation recommandée](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+- [Protéger un Worker ou un hostname avec Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
