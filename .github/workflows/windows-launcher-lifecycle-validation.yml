@@ -4,6 +4,8 @@ name: Windows launcher full lifecycle validation
 # for the central-installation licensing PR that changes service isolation.
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/central-installation-license-control]
   pull_request:
     branches: [main]
     paths:
