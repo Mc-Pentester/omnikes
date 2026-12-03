@@ -101,8 +101,18 @@ try {
     }
     New-LocalUser -Name $qaUserName -Password $qaPassword -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
     $scExe = Join-Path $env:WINDIR 'System32\sc.exe'
-    $stopService = Start-Process -FilePath $scExe -ArgumentList @('stop', 'OmniKesPostgreSQL') -Wait -PassThru -WindowStyle Hidden
-    Assert ($stopService.ExitCode -eq 0) 'Administrator could not stop PostgreSQL for the standard-user service-start test.'
+    # OmniKesApplication declares OmniKesPostgreSQL as a service dependency.
+    # Stop the dependent application first; sc.exe stop does not implicitly
+    # stop dependents and otherwise returns ERROR_DEPENDENT_SERVICES_RUNNING.
+    $dependentApp = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+    if ($dependentApp.Status -ne 'Stopped') {
+      Stop-Service -Name 'OmniKesApplication' -Force -ErrorAction Stop
+      $dependentApp = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      $dependentApp.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(45))
+    }
+    $stopServiceOutput = & $scExe stop OmniKesPostgreSQL 2>&1
+    $stopServiceExitCode = $LASTEXITCODE
+    Assert ($stopServiceExitCode -eq 0) ("Administrator could not stop PostgreSQL for the standard-user service-start test (sc.exe exit $stopServiceExitCode). SCM output: $($stopServiceOutput | Out-String)")
     $serviceStopped = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
       $serviceState = Get-Service -Name 'OmniKesPostgreSQL' -ErrorAction Stop
