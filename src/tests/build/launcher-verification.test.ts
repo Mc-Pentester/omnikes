@@ -74,8 +74,8 @@ describe('Windows Launcher Verification', () => {
     expect(serviceProvisioning).toContain('NT SERVICE\\OmniKesApplication');
     expect(serviceProvisioning).toContain('LCRPLO');
     const serviceDacl = serviceProvisioning.match(/\$serviceDacl\s*=\s*'([^']+)'/)?.[1] ?? '';
-    expect(serviceDacl).toContain('(A;;GA;;;BA)');
-    expect(serviceDacl).toContain('(A;;GA;;;SY)');
+    expect(serviceDacl).toContain('(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)');
+    expect(serviceDacl).toContain('(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)');
     expect(serviceDacl).toContain('(A;;LCRPLO;;;BU)');
     expect(serviceDacl).not.toMatch(/\(A;;[^)]*RPWP[^)]*;;;BU\)/);
     expect(serviceProvisioning).toContain('${serviceAccount}:(OI)(CI)(RX)');
