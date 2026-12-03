@@ -1,0 +1,50 @@
+name: Generate license Worker lockfile
+
+on:
+  push:
+    branches:
+      - fix/cloudflare-worker-lockfile
+    paths:
+      - "deploy/license-platform/worker/package.json"
+      - ".github/workflows/license-worker-lockfile.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/license-platform/worker
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/cloudflare-worker-lockfile
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Generate deterministic npm lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Verify clean installation
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Commit lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git -C "$GITHUB_WORKSPACE" diff --quiet -- deploy/license-platform/worker/package-lock.json; then
+            echo "No package-lock.json change to commit."
+            exit 0
+          fi
+          git -C "$GITHUB_WORKSPACE" config user.name "github-actions[bot]"
+          git -C "$GITHUB_WORKSPACE" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$GITHUB_WORKSPACE" add deploy/license-platform/worker/package-lock.json
+          git -C "$GITHUB_WORKSPACE" commit -m "build(worker): add npm lockfile"
+          git -C "$GITHUB_WORKSPACE" push origin HEAD:fix/cloudflare-worker-lockfile
