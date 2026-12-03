@@ -42,17 +42,15 @@ function Install-OmniKes {
 }
 
 function Stop-OmniKesServer {
-  $nodePath = Join-Path $installDir 'runtime\node\node.exe'
-  $serverPath = Join-Path $installDir 'app\server.js'
-  Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
-    Where-Object {
-      $_.ExecutablePath -and
-      [System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $nodePath -and
-      $_.CommandLine -and
-      ($normalizedCommandLine = $_.CommandLine -replace '(?i)\\installer\\\.\.\\app\\server\.js', '\app\server.js') -and
-      $normalizedCommandLine.IndexOf($serverPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
-    } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  $service = Get-Service -Name 'OmniKesApplication' -ErrorAction SilentlyContinue
+  if ($service) {
+    if ($service.Status -ne 'Stopped') {
+      Stop-Service -Name 'OmniKesApplication' -Force -ErrorAction Stop
+      $service = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      $service.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(45))
+    }
+    $service.Close()
+  }
   Start-Sleep -Seconds 2
 }
 
@@ -84,6 +82,13 @@ try {
   Assert ($rejectedProcess.ExitCode -ne 0) 'Silent installation without explicit license acceptance was not rejected.'
   Assert (-not (Test-Path $installDir)) 'Silent installation without acceptance created the installation directory.'
   Install-OmniKes
+  # Validate the installer-applied DACL before testing service recovery.
+  $initialDescriptor = (& (Join-Path $env:WINDIR 'System32\sc.exe') sdshow OmniKesApplication 2>&1 | Out-String).Trim()
+  Assert ($LASTEXITCODE -eq 0) "Could not read initial OmniKesApplication DACL: $initialDescriptor"
+  $initialMatch = [regex]::Match($initialDescriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+  Assert $initialMatch.Success "SCM returned no initial OmniKesApplication DACL: $initialDescriptor"
+  $expectedInitialDacl = 'D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;LCRPLO;;;BU)'
+  Assert ($initialMatch.Value.Trim() -ceq $expectedInitialDacl) "Installer did not apply the expected OmniKesApplication DACL. Expected: $expectedInitialDacl Actual: $($initialMatch.Value.Trim())"
 
   # Verify a non-administrator can recover a stopped PostgreSQL service.
   # The installer must grant only SERVICE_START to BUILTIN\Users.
@@ -96,8 +101,18 @@ try {
     }
     New-LocalUser -Name $qaUserName -Password $qaPassword -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
     $scExe = Join-Path $env:WINDIR 'System32\sc.exe'
-    $stopService = Start-Process -FilePath $scExe -ArgumentList @('stop', 'OmniKesPostgreSQL') -Wait -PassThru -WindowStyle Hidden
-    Assert ($stopService.ExitCode -eq 0) 'Administrator could not stop PostgreSQL for the standard-user service-start test.'
+    # OmniKesApplication declares OmniKesPostgreSQL as a service dependency.
+    # Stop the dependent application first; sc.exe stop does not implicitly
+    # stop dependents and otherwise returns ERROR_DEPENDENT_SERVICES_RUNNING.
+    $dependentApp = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+    if ($dependentApp.Status -ne 'Stopped') {
+      Stop-Service -Name 'OmniKesApplication' -Force -ErrorAction Stop
+      $dependentApp = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      $dependentApp.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(45))
+    }
+    $stopServiceOutput = & $scExe stop OmniKesPostgreSQL 2>&1
+    $stopServiceExitCode = $LASTEXITCODE
+    Assert ($stopServiceExitCode -eq 0) ("Administrator could not stop PostgreSQL for the standard-user service-start test (sc.exe exit $stopServiceExitCode). SCM output: $($stopServiceOutput | Out-String)")
     $serviceStopped = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
       $serviceState = Get-Service -Name 'OmniKesPostgreSQL' -ErrorAction Stop
@@ -117,6 +132,87 @@ try {
     }
     Assert $pgStartedForStandardUser 'PostgreSQL did not become ready after a standard user started its Windows service.'
     Write-Host 'STANDARD WINDOWS USER CAN START POSTGRESQL SERVICE: PASS'
+
+    # Standard users may control service start/stop but must not read secrets.
+    $identityFile = Join-Path $programDataRoot 'license\installation-identity.dpapi'
+    $applicationEnv = Join-Path $installDir 'app\.env'
+    foreach ($protectedFile in @($identityFile, $applicationEnv)) {
+      $probeCommand = "try { [System.IO.File]::ReadAllBytes('$protectedFile') | Out-Null; exit 0 } catch { exit 1 }"
+      $readProbe = Start-Process -FilePath (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList @('-NoProfile', '-Command', $probeCommand) -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
+      Assert ($readProbe.ExitCode -ne 0) "A standard Windows user could read protected OmniKes file: $protectedFile"
+    }
+    Write-Host 'STANDARD WINDOWS USER CANNOT READ LICENSE IDENTITY OR DATABASE CREDENTIALS: PASS'
+
+    # PostgreSQL restart can stop its dependent application service. Recover it
+    # and prove the health endpoint is live before issuing any stop request.
+    $adminIdentity = (& whoami.exe 2>&1 | Out-String).Trim()
+    $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+    if ($appServiceState.Status -ne 'Running') {
+      Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
+    }
+    $appRecovered = $false
+    for ($attempt = 0; $attempt -lt 90; $attempt++) {
+      $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      try {
+        $appHealth = Invoke-WebRequest -Uri "$baseUrl/api/health" -UseBasicParsing -TimeoutSec 2
+        if ($appServiceState.Status -eq 'Running' -and $appHealth.StatusCode -eq 200) {
+          $appRecovered = $true
+          break
+        }
+      } catch {}
+      Start-Sleep -Seconds 1
+    }
+    Assert $appRecovered 'OmniKesApplication did not recover after PostgreSQL restart; refusing to stop a non-running service.'
+
+    # Verify the effective descriptor returned by SCM, not just the intended
+    # installer command. Standard users must not receive stop/change rights.
+    $serviceSecurityDescriptor = (& $scExe sdshow OmniKesApplication 2>&1 | Out-String).Trim()
+    Assert ($LASTEXITCODE -eq 0) "Could not read OmniKesApplication service DACL: $serviceSecurityDescriptor"
+    $daclMatch = [regex]::Match($serviceSecurityDescriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+    Assert $daclMatch.Success "SCM returned no readable DACL for OmniKesApplication: $serviceSecurityDescriptor"
+    $actualDacl = $daclMatch.Value
+    Assert ($actualDacl.Contains('(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)')) "Administrators lack full service rights. Actual DACL: $actualDacl"
+    Assert ($actualDacl.Contains('(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)')) "LocalSystem lacks full service rights. Actual DACL: $actualDacl"
+    Assert ($actualDacl.Contains('(A;;LCRPLO;;;BU)')) "BUILTIN\\Users do not have the expected query/start/interrogate rights. Actual DACL: $actualDacl"
+    Assert ($actualDacl -eq 'D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;LCRPLO;;;BU)') "OmniKesApplication DACL contains unexpected or excessive ACEs. Actual DACL: $actualDacl"
+    Write-Host "OMNIKES APPLICATION SERVICE DACL VERIFIED: $actualDacl"
+
+    # This stop is now meaningful: SCM and the health endpoint both confirmed
+    # that OmniKesApplication is running.
+    $stopAppOutput = & $scExe stop OmniKesApplication 2>&1
+    $stopAppExitCode = $LASTEXITCODE
+    Assert ($stopAppExitCode -eq 0) ("Administrator '$adminIdentity' could not stop running OmniKesApplication (sc.exe exit $stopAppExitCode). SCM output: $($stopAppOutput | Out-String). Service DACL: $serviceSecurityDescriptor")
+    $appServiceStopped = $false
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+      $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      if ($appServiceState.Status -eq 'Stopped') { $appServiceStopped = $true; break }
+      Start-Sleep -Seconds 1
+    }
+    Assert $appServiceStopped 'OmniKesApplication did not stop before the standard-user start test.'
+    $standardAppStart = Start-Process -FilePath $scExe -ArgumentList @('start', 'OmniKesApplication') -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
+    Assert ($standardAppStart.ExitCode -eq 0) "A standard Windows user could not start OmniKesApplication (sc.exe exit $($standardAppStart.ExitCode))."
+    $appHealthReady = $false
+    for ($attempt = 0; $attempt -lt 90; $attempt++) {
+      try {
+        $appHealth = Invoke-WebRequest -Uri "$baseUrl/api/health" -UseBasicParsing -TimeoutSec 2
+        if ($appHealth.StatusCode -eq 200) { $appHealthReady = $true; break }
+      } catch {}
+      Start-Sleep -Seconds 1
+    }
+    Assert $appHealthReady 'OmniKes application service did not become healthy after a standard user started it.'
+    $standardAppStop = Start-Process -FilePath $scExe -ArgumentList @('stop', 'OmniKesApplication') -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
+    Assert ($standardAppStop.ExitCode -ne 0) 'A standard Windows user unexpectedly has permission to stop the OmniKes application service.'
+    $clockStateFile = Join-Path $programDataRoot 'license-state\clock-checkpoint.json'
+    $clockStateReady = $false
+    for ($attempt = 0; $attempt -lt 15; $attempt++) {
+      if (Test-Path -LiteralPath $clockStateFile) { $clockStateReady = $true; break }
+      Start-Sleep -Seconds 1
+    }
+    Assert $clockStateReady 'The Windows service did not create its protected license clock checkpoint.'
+    $clockReadProbeCommand = "try { [System.IO.File]::ReadAllBytes('$clockStateFile') | Out-Null; exit 0 } catch { exit 1 }"
+    $clockReadProbe = Start-Process -FilePath (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList @('-NoProfile', '-Command', $clockReadProbeCommand) -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
+    Assert ($clockReadProbe.ExitCode -ne 0) 'A standard Windows user could read the protected license clock checkpoint.'
+    Write-Host 'STANDARD WINDOWS USER CAN START BUT CANNOT STOP SERVICE OR READ LICENSE CLOCK STATE: PASS'
   } finally {
     if (Get-LocalUser -Name $qaUserName -ErrorAction SilentlyContinue) {
       Remove-LocalUser -Name $qaUserName
@@ -126,10 +222,8 @@ try {
   $initialBackups = @(Get-ChildItem -LiteralPath (Join-Path $programDataRoot 'backups') -Filter 'omnikes-pre-migration-*.dump' -File -ErrorAction SilentlyContinue)
   Assert ($initialBackups.Count -eq 0) 'A fresh Windows installation created an unnecessary pre-migration backup.'
 
-  # Launch the local server without opening a browser or requiring an interactive desktop.
-  $launcher = Join-Path $installDir 'installer\OmniKesLauncher.cmd'
-  $quotedLauncher = '"' + $launcher + '"'
-  Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/c', $quotedLauncher) -WindowStyle Hidden
+  # The installer provisions and starts the application under its dedicated service account.
+  if ((Get-Service -Name 'OmniKesApplication').Status -ne 'Running') { Start-Service -Name 'OmniKesApplication' -ErrorAction Stop }
   $healthReady = $false
   for ($attempt = 0; $attempt -lt 90; $attempt++) {
     try {
@@ -276,11 +370,20 @@ try {
   Assert ([int]$storePersisted -eq 1) 'First store API returned a store that was not persisted for the newly created organization.'
   Write-Host 'FIRST ADMIN + FIRST STORE API + DATABASE PERSISTENCE: PASS'
 
-  # Put a durable marker in the local database, then reinstall over the same directory.
+  # Put durable markers in PostgreSQL and in the legacy backup folder, then
+  # verify the service migration copies backups without deleting the originals.
   [void](Invoke-Psql "CREATE TABLE IF NOT EXISTS installer_upgrade_probe (probe_key text PRIMARY KEY, probe_value text NOT NULL); INSERT INTO installer_upgrade_probe VALUES ('preservation', 'must-survive-upgrade') ON CONFLICT (probe_key) DO UPDATE SET probe_value = EXCLUDED.probe_value;")
+  $legacyBackupDir = Join-Path $installDir 'app\.omnikes\backups'
+  New-Item -ItemType Directory -Path $legacyBackupDir -Force | Out-Null
+  $legacyBackupFile = Join-Path $legacyBackupDir 'legacy-backup-preservation-probe.txt'
+  Set-Content -LiteralPath $legacyBackupFile -Value 'legacy-backup-must-survive-service-migration' -Encoding UTF8
   Stop-OmniKesServer
   Install-OmniKes
   $backupDir = Join-Path $programDataRoot 'backups'
+  $migratedLegacyBackup = Join-Path $backupDir 'legacy-backup-preservation-probe.txt'
+  Assert (Test-Path -LiteralPath $migratedLegacyBackup) 'Service migration did not copy the pre-existing local backup into ProgramData.'
+  Assert ((Get-Content -LiteralPath $migratedLegacyBackup -Raw).Trim() -eq 'legacy-backup-must-survive-service-migration') 'Migrated local backup content changed.'
+  Assert (Test-Path -LiteralPath $legacyBackupFile) 'Service migration deleted the original local backup instead of preserving it.'
   $preMigrationBackups = @(Get-ChildItem -LiteralPath $backupDir -Filter 'omnikes-pre-migration-*.dump' -File -ErrorAction SilentlyContinue)
   Assert ($preMigrationBackups.Count -ge 1) 'In-place Windows upgrade did not create a pre-migration PostgreSQL backup.'
   $latestBackup = $preMigrationBackups | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
@@ -300,10 +403,8 @@ try {
   Assert ($probe -eq 'must-survive-upgrade') 'In-place upgrade did not preserve the PostgreSQL database.'
   $storeAfterUpgrade = Invoke-Psql $storePersistedSql
   Assert ([int]$storeAfterUpgrade -eq 1) 'In-place upgrade did not preserve the first organization and store.'
-  # Verify the upgraded package can start the application, not just preserve its database.
-  $launcher = Join-Path $installDir 'installer\OmniKesLauncher.cmd'
-  $quotedLauncher = '"' + $launcher + '"'
-  Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/c', $quotedLauncher) -WindowStyle Hidden
+  # Verify the upgraded package has restarted its dedicated application service.
+  if ((Get-Service -Name 'OmniKesApplication').Status -ne 'Running') { Start-Service -Name 'OmniKesApplication' -ErrorAction Stop }
   $upgradeHealthReady = $false
   for ($attempt = 0; $attempt -lt 90; $attempt++) {
     try {
@@ -390,6 +491,26 @@ try {
   Write-Host 'WINDOWS INSTALLER LIFECYCLE: PASS'
 } catch {
   $_ | Out-String | Add-Content -LiteralPath $logFile
+  foreach ($diagnosticPath in @(
+    (Join-Path $programDataRoot 'logs\ensure-application-service.log'),
+    (Join-Path $programDataRoot 'logs\application-service-lifecycle.log')
+  )) {
+    if (Test-Path -LiteralPath $diagnosticPath) {
+      Add-Content -LiteralPath $logFile -Value ("=== DIAGNOSTIC: " + $diagnosticPath)
+      Get-Content -LiteralPath $diagnosticPath -Tail 250 | Add-Content -LiteralPath $logFile
+    }
+  }
+  $scExe = Join-Path $env:WINDIR 'System32\sc.exe'
+  $scDiagnostics = @(
+    @{ Name = 'qc'; Arguments = @('qc', 'OmniKesApplication') },
+    @{ Name = 'queryex'; Arguments = @('queryex', 'OmniKesApplication') },
+    @{ Name = 'sdshow'; Arguments = @('sdshow', 'OmniKesApplication') }
+  )
+  foreach ($scDiagnostic in $scDiagnostics) {
+    Add-Content -LiteralPath $logFile -Value ("=== sc.exe " + $scDiagnostic.Name + " OmniKesApplication")
+    & $scExe @($scDiagnostic.Arguments) 2>&1 | Add-Content -LiteralPath $logFile
+    Add-Content -LiteralPath $logFile -Value ("sc.exe exit code: " + $LASTEXITCODE)
+  }
   throw
 } finally {
   if ($clarodaroProcess -and -not $clarodaroProcess.HasExited) {

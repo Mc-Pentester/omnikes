@@ -1,8 +1,12 @@
 name: CI
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
-    branches: [ main, develop, feature/windows-webview2-desktop, feat/organization-tax-webview-print, feat/customer-credit-approval ]
+    branches: [ main, develop, feature/windows-webview2-desktop, feat/organization-tax-webview-print, feat/customer-credit-approval, feat/central-installation-license-control ]
   pull_request:
     # Include the stacked installer-feature branch so PRs targeting it receive full CI.
     branches: [ main, develop, feat/omnikes-installer-license-acceptance, feat/organization-tax-webview-print, feat/pos-multi-packaging-sales ]

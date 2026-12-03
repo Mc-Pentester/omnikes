@@ -242,13 +242,29 @@ $pgRoot = Join-Path $root "vendor\postgresql\runtime\pgsql"
 if (-not (Test-Path (Join-Path $pgRoot "bin\postgres.exe"))) { throw "Prepared PostgreSQL runtime not found." }
 Copy-Item (Join-Path $pgRoot "*") $postgres -Recurse -Force
 
-Copy-Item "installer\OmniKesLauncher.cmd" $installer -Force
-Copy-Item "installer\ensure-postgres-service.ps1" $installer -Force
-Copy-Item "installer\install-runtime.cmd" $installer -Force
 Copy-Item "installer\install-runtime.cjs" $installer -Force
 Copy-Item "installer\initialize-rbac.cjs" $installer -Force
 Copy-Item "config\rbac-catalog.json" (Join-Path $installer "rbac-catalog.json") -Force
-Copy-Item "installer\prepare-user-env.cjs" $installer -Force
+
+# The public key is not secret. It is embedded in the installer only when the
+# release pipeline supplies the SPKI public key corresponding to the Worker key.
+$licenseApiUrl = if ($env:OMNIKES_LICENSE_API_URL) { $env:OMNIKES_LICENSE_API_URL.Trim() } else { "https://licenses.omnikes.com" }
+$licensePublicKey = if ($env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI) { $env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI.Trim() } else { "" }
+if ($licenseApiUrl -notmatch '^https://') { throw "OMNIKES_LICENSE_API_URL must use HTTPS." }
+if ($licensePublicKey) {
+  try { $publicKeyBytes = [Convert]::FromBase64String($licensePublicKey) }
+  catch { throw "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI is not valid base64." }
+  if ($publicKeyBytes.Length -ne 44) { throw "The Ed25519 SPKI public key must be exactly 44 bytes before base64 encoding." }
+}
+$licenseConfig = [ordered]@{
+  apiUrl = $licenseApiUrl
+  publicKeySpki = $licensePublicKey
+} | ConvertTo-Json -Compress
+[System.IO.File]::WriteAllText(
+  (Join-Path $installer "license-platform-config.json"),
+  $licenseConfig,
+  (New-Object System.Text.UTF8Encoding -ArgumentList $false)
+)
 
 # Bundle the WebView2 WinForms SDK and Evergreen Standalone Runtime for offline PCs.
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -284,11 +300,20 @@ $csc = $cscCandidates | Select-Object -First 1
 if (-not $csc) { throw "C# compiler (csc.exe) was not found on the Windows build agent." }
 $launcherSource = Join-Path $root "installer\OmniKesLauncher.cs"
 $launcherExe = Join-Path $installer "omnikes.exe"
-& $csc /nologo /target:winexe /optimize+ "/win32icon:$launcherIcon" /out:$launcherExe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:"$webView2WinForms" /reference:"$webView2Core" $launcherSource
+& $csc /nologo /target:winexe /optimize+ "/win32icon:$launcherIcon" /out:$launcherExe /reference:System.dll /reference:System.Core.dll /reference:System.Security.dll /reference:System.ServiceProcess.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:"$webView2WinForms" /reference:"$webView2Core" $launcherSource
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $launcherExe)) {
   throw "Native omnikes.exe launcher compilation failed."
 }
 Write-Host "Native Windows launcher built: $launcherExe"
+
+# Run the application server under a dedicated Windows virtual service account.
+$serviceSource = Join-Path $root "installer\OmniKesService.cs"
+$serviceExe = Join-Path $installer "OmniKesService.exe"
+& $csc /nologo /target:exe /optimize+ /out:$serviceExe /reference:System.dll /reference:System.Core.dll /reference:System.ServiceProcess.dll /reference:System.Security.dll $serviceSource
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $serviceExe)) {
+  throw "OmniKes Windows application service compilation failed."
+}
+Write-Host "Dedicated Windows application service built: $serviceExe"
 
 & $iscc "/DMyAppVersion=$appVersion" "installer\OmniKes.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }

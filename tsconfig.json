@@ -33,7 +33,8 @@
       "react",
       "react-dom",
       "@serwist/next/typings"
-    ]
+    ],
+    "allowImportingTsExtensions": true
   },
   "include": [
     "next-env.d.ts",

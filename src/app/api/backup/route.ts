@@ -102,7 +102,9 @@ export async function PUT(request: NextRequest) {
     }
 
     sourceFileName = safeSourceFileName(request);
-    const tempDir = path.join(process.cwd(), '.omnikes', 'tmp');
+    const tempDir = process.env.OMNIKES_TEMP_DIR
+      ? path.join(path.resolve(process.env.OMNIKES_TEMP_DIR), 'restore')
+      : path.join(process.cwd(), '.omnikes', 'tmp');
     await fs.mkdir(tempDir, { recursive: true });
     tempPath = path.join(tempDir, `restore-${randomUUID()}.dump`);
 

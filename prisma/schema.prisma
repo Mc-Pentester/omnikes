@@ -37,6 +37,13 @@ model Organization {
   freeLicenseGrantedAt DateTime?
   freeLicenseGrantedBy String?
 
+  // Signed central license cache. The installation secret is never stored in PostgreSQL.
+  centralLicenseToken String? @db.Text
+  centralLicenseInstallationId String?
+  centralLicenseOfflineUntil DateTime?
+  centralLicenseLastSyncAt DateTime?
+  centralLicenseLastObservedAt DateTime?
+
   // Configuration flags
   cloudEnabled       Boolean @default(false)
   onlineStoreEnabled Boolean @default(false)

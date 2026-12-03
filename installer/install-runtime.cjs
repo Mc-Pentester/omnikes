@@ -26,6 +26,21 @@ const maxPort = 5532;
 const dbPasswordFile = path.join(omniKesDataDir, '.omnikes-pg-password');
 const legacyDbPasswordFile = path.join(data, '.omnikes-pg-password');
 const envPath = path.join(app, '.env');
+const licenseConfigPath = path.join(__dirname, 'license-platform-config.json');
+let licenseConfig = { apiUrl: '', publicKeySpki: '' };
+if (exists(licenseConfigPath)) {
+  licenseConfig = JSON.parse(fs.readFileSync(licenseConfigPath, 'utf8'));
+  if (licenseConfig.apiUrl) {
+    const licenseApiUrl = new URL(licenseConfig.apiUrl);
+    if (licenseApiUrl.protocol !== 'https:') throw new Error('The central license API URL must use HTTPS.');
+  }
+  if (licenseConfig.publicKeySpki) {
+    const publicKeyBytes = Buffer.from(licenseConfig.publicKeySpki, 'base64');
+    if (publicKeyBytes.length !== 44 || publicKeyBytes.toString('base64') !== licenseConfig.publicKeySpki) {
+      throw new Error('The central license Ed25519 public key must be a valid base64-encoded 44-byte SPKI key.');
+    }
+  }
+}
 let port = null;
 const logFile = path.join(omniKesDataDir, 'logs', 'runtime-install.log');
 
@@ -84,8 +99,8 @@ function serviceState() {
 
 function grantStandardUsersServiceStart() {
   // The installer runs elevated. Grant local standard users only SERVICE_START
-  // (RP) so the launcher can recover a stopped PostgreSQL service without
-  // running the whole POS as administrator. Existing service ACL entries stay intact.
+  // (RP) so standard users can start PostgreSQL independently when needed.
+  // Existing service ACL entries stay intact.
   const systemRoot = process.env.SystemRoot || 'C:\\Windows';
   const sc = path.join(systemRoot, 'System32', 'sc.exe');
   const descriptor = execFileSync(sc, ['sdshow', serviceName], {
@@ -315,10 +330,23 @@ let envContent = exists(envPath) ? fs.readFileSync(envPath, 'utf8') : [
 envContent = setEnvValue(envContent, 'DATABASE_URL', url);
 envContent = setEnvValue(envContent, 'PORT', appPort);
 envContent = setEnvValue(envContent, 'NEXT_PUBLIC_APP_URL', 'http://127.0.0.1:' + appPort);
+if (licenseConfig.apiUrl) envContent = setEnvValue(envContent, 'OMNIKES_LICENSE_API_URL', licenseConfig.apiUrl);
+if (licenseConfig.publicKeySpki) envContent = setEnvValue(envContent, 'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI', licenseConfig.publicKeySpki);
 if (!exists(envPath)) fs.writeFileSync(envPath, envContent, { flag: 'wx' });
 else if (fs.readFileSync(envPath, 'utf8') !== envContent) fs.writeFileSync(envPath, envContent);
 fs.writeFileSync(portFile, String(port) + '\n');
 fs.writeFileSync(appPortFile, String(appPort) + '\n');
+
+// The generated .env contains the local PostgreSQL credential. Restrict it
+// immediately; the dedicated service account receives read access later.
+const icacls = path.join(systemRoot, 'System32', 'icacls.exe');
+run(icacls, [
+  envPath,
+  '/inheritance:r',
+  '/grant:r',
+  '*S-1-5-18:(R)',
+  '*S-1-5-32-544:(R)',
+]);
 
 const prismaCli = path.join(app, 'node_modules', 'prisma', 'build', 'index.js');
 const schema = path.join(app, 'prisma', 'schema.prisma');

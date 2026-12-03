@@ -21,6 +21,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://build:build@127.0.0.1:5432/omnikes_build
       RELEASE_TAG: ${{ inputs.release_tag }}
+      OMNIKES_LICENSE_API_URL: ${{ vars.OMNIKES_LICENSE_API_URL }}
+      OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI: ${{ vars.OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI }}
 
     steps:
       # Reject malformed input before any tag lookup or checkout.

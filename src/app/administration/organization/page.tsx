@@ -167,6 +167,7 @@ export default function AdministrationOrganizationPage() {
         <a href="/administration/roles" className="rounded-lg border px-4 py-2 text-sm hover:bg-surface-muted">Rôles & permissions</a>
         <a href="/administration/stores" className="rounded-lg border px-4 py-2 text-sm hover:bg-surface-muted">Magasins</a>
         <a href="/administration/organization" className="rounded-lg bg-info-soft px-4 py-2 text-sm font-medium text-info">Organisation</a>
+        <a href="/administration/license" className="rounded-lg border px-4 py-2 text-sm hover:bg-surface-muted">Licence</a>
         {user?.canManagePlatformSubscriptions === true && (
           <a href="/administration/platform-subscriptions" className="rounded-lg border px-4 py-2 text-sm hover:bg-surface-muted">Abonnement</a>
         )}

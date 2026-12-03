@@ -15,6 +15,21 @@ export type SubscriptionCapability =
   | 'data.export';
 export type SubscriptionOperation = 'READ' | 'WRITE' | 'EXPORT';
 
+export const SUBSCRIPTION_CAPABILITIES: readonly SubscriptionCapability[] = [
+  'pos.sales',
+  'inventory.core',
+  'inventory.transfers',
+  'purchases.manage',
+  'customers.credit',
+  'reports.advanced',
+  'organization.multi_store',
+  'analytics.consolidated',
+  'catalog.centralized',
+  'backup.automated',
+  'data.read',
+  'data.export',
+];
+
 type SubscriptionStatus = 'NONE' | 'LEGACY' | 'TRIAL' | 'ACTIVE' | 'CANCELLED' | 'EXPIRED' | string;
 
 export interface SubscriptionSnapshot {
