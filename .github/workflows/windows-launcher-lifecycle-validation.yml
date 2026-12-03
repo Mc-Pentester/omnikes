@@ -1,5 +1,9 @@
 name: Windows launcher full lifecycle validation
 
+concurrency:
+  group: windows-launcher-lifecycle-${{ github.ref }}
+  cancel-in-progress: true
+
 # Full Windows package + installation test. Run manually on demand and automatically
 # for the central-installation licensing PR that changes service isolation.
 on:
@@ -21,7 +25,7 @@ permissions:
 
 jobs:
   windows-launcher-lifecycle:
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feat/central-installation-license-control'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.head_ref == 'feat/central-installation-license-control'
     name: Build and exercise installed OmniKes launcher
     runs-on: windows-latest
     timeout-minutes: 120
