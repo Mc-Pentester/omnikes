@@ -153,10 +153,11 @@ if ($sdshowBeforeExit -ne 0) { throw "sc.exe sdshow before DACL update failed (e
 $daclMatch = [regex]::Match($descriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
 if (-not $daclMatch.Success) { throw 'Could not read the application service security descriptor.' }
 
-# Rebuild the allow entries deliberately. GenericAll (GA) maps to the complete
-# SERVICE_ALL_ACCESS mask for administrators and LocalSystem. BUILTIN\Users
-# receive only query-status, start, and interrogate rights (never stop/change).
-$serviceDacl = 'D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;LCRPLO;;;BU)'
+# Use the explicit SERVICE_ALL_ACCESS rights string. SCM expands GenericAll (GA)
+# when it serializes the descriptor, so writing the expanded mask makes the
+# post-write read-back deterministic. BUILTIN\Users receive only query-status,
+# start, and interrogate rights (never stop/change).
+$serviceDacl = 'D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;LCRPLO;;;BU)'
 $updated = $descriptor.Substring(0, $daclMatch.Index) + $serviceDacl + $descriptor.Substring($daclMatch.Index + $daclMatch.Length)
 Write-Diagnostic ("SC sdset requested descriptor: " + $updated)
 $sdsetOutput = & $sc sdset $serviceName $updated 2>&1
