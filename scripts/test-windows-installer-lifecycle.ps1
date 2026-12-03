@@ -87,7 +87,7 @@ try {
   Assert ($LASTEXITCODE -eq 0) "Could not read initial OmniKesApplication DACL: $initialDescriptor"
   $initialMatch = [regex]::Match($initialDescriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
   Assert $initialMatch.Success "SCM returned no initial OmniKesApplication DACL: $initialDescriptor"
-  $expectedInitialDacl = 'D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;LCRPLO;;;BU)'
+  $expectedInitialDacl = 'D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;LCRPLO;;;BU)'
   Assert ($initialMatch.Value.Trim() -ceq $expectedInitialDacl) "Installer did not apply the expected OmniKesApplication DACL. Expected: $expectedInitialDacl Actual: $($initialMatch.Value.Trim())"
 
   # Verify a non-administrator can recover a stopped PostgreSQL service.
@@ -161,10 +161,10 @@ try {
     $daclMatch = [regex]::Match($serviceSecurityDescriptor, 'D:.*?(?=S:|$)', [System.Text.RegularExpressions.RegexOptions]::Singleline)
     Assert $daclMatch.Success "SCM returned no readable DACL for OmniKesApplication: $serviceSecurityDescriptor"
     $actualDacl = $daclMatch.Value
-    Assert ($actualDacl.Contains('(A;;GA;;;BA)')) "Administrators lack full service rights. Actual DACL: $actualDacl"
-    Assert ($actualDacl.Contains('(A;;GA;;;SY)')) "LocalSystem lacks full service rights. Actual DACL: $actualDacl"
+    Assert ($actualDacl.Contains('(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)')) "Administrators lack full service rights. Actual DACL: $actualDacl"
+    Assert ($actualDacl.Contains('(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)')) "LocalSystem lacks full service rights. Actual DACL: $actualDacl"
     Assert ($actualDacl.Contains('(A;;LCRPLO;;;BU)')) "BUILTIN\\Users do not have the expected query/start/interrogate rights. Actual DACL: $actualDacl"
-    Assert ($actualDacl -eq 'D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;LCRPLO;;;BU)') "OmniKesApplication DACL contains unexpected or excessive ACEs. Actual DACL: $actualDacl"
+    Assert ($actualDacl -eq 'D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;LCRPLO;;;BU)') "OmniKesApplication DACL contains unexpected or excessive ACEs. Actual DACL: $actualDacl"
     Write-Host "OMNIKES APPLICATION SERVICE DACL VERIFIED: $actualDacl"
 
     # This stop is now meaningful: SCM and the health endpoint both confirmed
