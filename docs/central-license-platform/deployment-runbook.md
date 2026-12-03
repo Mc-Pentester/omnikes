@@ -114,7 +114,7 @@ npm run test:entitlements
 npx wrangler login
 ```
 
-Avant le déploiement, vérifier le compte Cloudflare actif et le domaine cible. Définir `ALLOWED_ORIGIN` dans `wrangler.toml` à l'origine exacte du site public autorisé ; ne pas utiliser `*` en production.
+Avant le déploiement, vérifier le compte Cloudflare actif et le hostname cible. Définir `ALLOWED_ORIGIN` dans le fichier Wrangler utilisé (`wrangler.temporary.toml` pour la phase temporaire, `wrangler.toml` pour la phase officielle) à l'origine exacte du site public autorisé ; ne pas utiliser `*` en production.
 
 Pour le déploiement temporaire, enregistrer les secrets sur le Worker avec le fichier temporaire. Les valeurs sont saisies de façon interactive et ne doivent pas apparaître dans les arguments shell ou l'historique :
 
@@ -141,7 +141,7 @@ Pour la phase officielle, après rattachement de `licenses.omnikes.com`, utilise
 
 Puis contrôler :
 
-- `GET https://licenses.omnikes.com/health` renvoie HTTP 200. Ce endpoint confirme uniquement la liveness du Worker, pas la connexion Supabase.
+- `GET <URL_API_ACTIVE>/health` renvoie HTTP 200 (utiliser l'URL `workers.dev` temporaire ou le domaine officiel selon la phase). Ce endpoint confirme uniquement la liveness du Worker, pas la connexion Supabase.
 - Une requête opérateur sans Access JWT est refusée.
 - Un e-mail non autorisé est refusé même avec une session Access valide.
 - Le portail opérateur est accessible uniquement après MFA et vérification de l'e-mail.
