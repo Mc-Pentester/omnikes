@@ -67,7 +67,7 @@ begin
     raise exception 'Expected annual Professional subscription was not created';
   end if;
 
-  public.license_operator_create_payment_intent(
+  perform public.license_operator_create_payment_intent(
     'ci-operator@example.test', v_org, v_failed_reference, 'OMNIKES_149',
     'MONTHLY', 'moncash', 'CI Customer', null
   );
