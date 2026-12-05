@@ -308,13 +308,17 @@ export default {
         if (!response.ok || !payload) return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
         const user = await verifyOperator(env, String(payload.accessToken), false);
         if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 403, allowedOrigin);
-        const factorResponse = await authRequest(env, "factors", { method: "GET" }, String(payload.accessToken));
+        // Supabase Auth does not expose GET /factors. The authenticated
+        // GET /user response includes the user's enrolled factors.
+        const factorResponse = await authRequest(env, "user", { method: "GET" }, String(payload.accessToken));
         const factorData: unknown = await factorResponse.json().catch(() => null);
-        const totpFactors = isObject(factorData) && Array.isArray(factorData.totp)
-          ? factorData.totp.filter((factor): factor is JsonObject =>
-              isObject(factor) && factor.status === "verified" && typeof factor.id === "string")
-              .map((factor) => ({ id: factor.id, friendlyName: factor.friendly_name ?? "Authenticator" }))
+        const userFactors = isObject(factorData) && Array.isArray(factorData.factors)
+          ? factorData.factors
           : [];
+        const totpFactors = userFactors.filter((factor): factor is JsonObject =>
+          isObject(factor) && factor.factor_type === "totp" &&
+          factor.status === "verified" && typeof factor.id === "string")
+          .map((factor) => ({ id: factor.id, friendlyName: factor.friendly_name ?? "Authenticator" }));
         return json({
           session: payload,
           email: user.email,
