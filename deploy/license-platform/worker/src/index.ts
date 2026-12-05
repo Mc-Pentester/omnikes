@@ -440,13 +440,28 @@ export default {
         if (!response.ok || !payload) return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
         const user = await verifyOperator(env, String(payload.accessToken), false);
         if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 403, allowedOrigin);
-        const factorResponse = await authRequest(env, "factors", { method: "GET" }, String(payload.accessToken));
+        // Supabase exposes the enrolled MFA factor list through PostgREST,
+        // not GET /auth/v1/factors (which returns 405 on Auth).
+        const factorResponse = await fetch(
+          env.SUPABASE_URL.replace(/\\/$/, "") +
+            "/rest/v1/auth/factors?select=id,factor_type,status,friendly_name",
+          {
+            method: "GET",
+            headers: {
+              apikey: env.SUPABASE_PUBLISHABLE_KEY,
+              authorization: "Bearer " + String(payload.accessToken),
+              accept: "application/json",
+            },
+          },
+        );
         const factorData: unknown = await factorResponse.json().catch(() => null);
-        const totpFactors = isObject(factorData) && Array.isArray(factorData.totp)
-          ? factorData.totp.filter((factor): factor is JsonObject =>
-              isObject(factor) && factor.status === "verified" && typeof factor.id === "string")
-              .map((factor) => ({ id: factor.id, friendlyName: factor.friendly_name ?? "Authenticator" }))
-          : [];
+        if (!factorResponse.ok || !Array.isArray(factorData)) {
+          return json({ error: "OPERATOR_MFA_FACTORS_UNAVAILABLE" }, 503, allowedOrigin);
+        }
+        const totpFactors = factorData.filter((factor): factor is JsonObject =>
+          isObject(factor) && factor.factor_type === "totp" &&
+          factor.status === "verified" && typeof factor.id === "string")
+          .map((factor) => ({ id: factor.id, friendlyName: factor.friendly_name ?? "Authenticator" }));
         return json({
           session: payload,
           email: user.email,
