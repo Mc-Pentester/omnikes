@@ -197,7 +197,7 @@ function knownError(message: string): string | null {
 }
 
 export default {
-  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+  async scheduled(_controller: unknown, env: Env, _ctx: unknown): Promise<void> {
     await supabaseRpc(env, "license_expire_due_subscriptions", {});
   },
 
