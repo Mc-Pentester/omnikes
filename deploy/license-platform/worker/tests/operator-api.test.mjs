@@ -253,7 +253,8 @@ test("TOTP enrollment is limited to an authenticated allowlisted Supabase user",
     const result = await response.json();
     assert.equal(response.status, 201);
     assert.equal(result.factorId, "11111111-1111-4111-8111-111111111111");
-    assert.deepEqual(enrollmentBody, { factor_type: "totp", friendly_name: "OmniKes operator" });
+    assert.equal(enrollmentBody.factor_type, "totp");
+    assert.match(enrollmentBody.friendly_name, /^OmniKes operator [0-9a-f-]{8}$/i);
   } finally { globalThis.fetch = originalFetch; }
 });
 
