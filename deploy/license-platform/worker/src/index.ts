@@ -196,8 +196,9 @@ export default {
     const configuredOrigin = (env.ALLOWED_ORIGIN || "*").replace(/\/$/, "");
     // Allow the explicitly configured public site and same-origin requests to
     // this Worker (the operator portal is hosted by the Worker itself).
+    const isOperatorRoute = url.pathname === "/operator" || url.pathname.startsWith("/operator/");
     const originAllowed = !origin || configuredOrigin === "*" ||
-      origin === configuredOrigin || origin === url.origin;
+      origin === configuredOrigin || (isOperatorRoute && origin === url.origin);
     const allowedOrigin = origin
       ? (originAllowed ? origin : configuredOrigin === "*" ? "*" : configuredOrigin)
       : configuredOrigin;
