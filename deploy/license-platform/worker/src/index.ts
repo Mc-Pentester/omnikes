@@ -192,13 +192,23 @@ function knownError(message: string): string | null {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const origin = request.headers.get("origin") ?? "";
-    const allowedOrigin = env.ALLOWED_ORIGIN || "*";
-    if (request.method === "OPTIONS") return json({}, 204, allowedOrigin);
-    if (allowedOrigin !== "*" && origin && origin !== allowedOrigin) {
+    const url = new URL(request.url);
+    const configuredOrigin = (env.ALLOWED_ORIGIN || "*").replace(/\/$/, "");
+    // Allow the explicitly configured public site and same-origin requests to
+    // this Worker (the operator portal is hosted by the Worker itself).
+    const originAllowed = !origin || configuredOrigin === "*" ||
+      origin === configuredOrigin || origin === url.origin;
+    const allowedOrigin = origin
+      ? (originAllowed ? origin : configuredOrigin === "*" ? "*" : configuredOrigin)
+      : configuredOrigin;
+    if (request.method === "OPTIONS") {
+      return originAllowed
+        ? json({}, 204, allowedOrigin)
+        : json({ error: "ORIGIN_NOT_ALLOWED" }, 403, allowedOrigin);
+    }
+    if (!originAllowed) {
       return json({ error: "ORIGIN_NOT_ALLOWED" }, 403, allowedOrigin);
     }
-
-    const url = new URL(request.url);
     try {
       if (request.method === "GET" && url.pathname === "/health") {
         return json({ status: "ok", service: "omnikes-license-api" }, 200, allowedOrigin);
