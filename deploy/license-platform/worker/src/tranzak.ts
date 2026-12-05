@@ -1,0 +1,118 @@
+export type TranzakMethod = "moncash" | "natcash" | "card";
+export type TranzakCreatePaymentInput = {
+  amount: number;
+  currency: "USD";
+  paymentMethod: TranzakMethod;
+  customerName: string;
+  customerEmail?: string;
+  reference: string;
+  description: string;
+};
+export type TranzakPayment = {
+  transaction_id: string;
+  amount: string;
+  currency: "USD" | "HTG";
+  status: string;
+  payment_url?: string;
+  client_secret?: string;
+  publishable_key?: string;
+  payment_intent_id?: string;
+  reference?: string;
+  payment_method?: string;
+  metadata?: Record<string, unknown> | null;
+};
+
+const API_BASE = "https://api.tranzak.co/api/gateway/v1";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function request<T>(apiKey: string, path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(API_BASE + path, {
+    ...init,
+    headers: {
+      "X-Api-Key": apiKey,
+      Accept: "application/json",
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...init.headers,
+    },
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = isRecord(payload) && typeof payload.message === "string"
+      ? payload.message : "PAYMENT_PROVIDER_UNAVAILABLE";
+    throw new Error(response.status === 429 ? "PAYMENT_PROVIDER_RATE_LIMITED" : message);
+  }
+  return payload as T;
+}
+
+export async function createTranzakPayment(
+  apiKey: string,
+  input: TranzakCreatePaymentInput,
+): Promise<TranzakPayment> {
+  const payload = await request<unknown>(apiKey, "/payments", {
+    method: "POST",
+    body: JSON.stringify({
+      amount: input.amount,
+      currency: input.currency,
+      payment_method: input.paymentMethod,
+      customer_name: input.customerName,
+      ...(input.customerEmail ? { customer_email: input.customerEmail } : {}),
+      reference: input.reference,
+      description: input.description,
+      metadata: { platform: "omnikes-license", reference: input.reference },
+    }),
+  });
+  if (!isRecord(payload) || payload.success !== true ||
+      typeof payload.transaction_id !== "string" ||
+      typeof payload.amount !== "string" ||
+      (payload.currency !== "USD" && payload.currency !== "HTG") ||
+      typeof payload.status !== "string") {
+    throw new Error("PAYMENT_PROVIDER_INVALID_RESPONSE");
+  }
+  return payload as TranzakPayment;
+}
+
+export async function retrieveTranzakPayment(
+  apiKey: string,
+  transactionId: string,
+): Promise<TranzakPayment> {
+  const payload = await request<unknown>(apiKey, "/payments/" + encodeURIComponent(transactionId));
+  if (!isRecord(payload) || payload.success !== true || !isRecord(payload.data)) {
+    throw new Error("PAYMENT_PROVIDER_INVALID_RESPONSE");
+  }
+  const data = payload.data;
+  if (typeof data.transaction_id !== "string" ||
+      typeof data.amount !== "string" ||
+      (data.currency !== "USD" && data.currency !== "HTG") ||
+      typeof data.status !== "string" ||
+      typeof data.reference !== "string") {
+    throw new Error("PAYMENT_PROVIDER_INVALID_RESPONSE");
+  }
+  return data as unknown as TranzakPayment;
+}
+
+export async function verifyTranzakSignature(
+  rawBody: ArrayBuffer,
+  signature: string,
+  secret: string,
+): Promise<boolean> {
+  if (!/^[a-f0-9]{64}$/i.test(signature) || !secret) return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, rawBody));
+  const actual = Uint8Array.from(
+    signature.match(/.{2}/g) ?? [],
+    (part) => Number.parseInt(part, 16),
+  );
+  if (actual.length !== expected.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < expected.length; i += 1) mismatch |= expected[i] ^ actual[i];
+  return mismatch === 0;
+}
