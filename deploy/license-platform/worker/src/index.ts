@@ -357,7 +357,7 @@ export default {
         const challengeId = typeof body?.challengeId === "string" ? body.challengeId : "";
         const code = typeof body?.code === "string" ? body.code.trim() : "";
         const user = await verifyOperator(env, accessToken, false);
-        if (!user || !parseUuid(factorId) || !parseUuid(challengeId) || !/^\\d{6,8}$/.test(code)) {
+        if (!user || !parseUuid(factorId) || !parseUuid(challengeId) || !/^\d{6,8}$/.test(code)) {
           return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
         }
         const response = await authRequest(env, "factors/" + factorId + "/verify", {
