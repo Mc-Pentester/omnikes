@@ -148,16 +148,15 @@ From this directory:
 npm install
 npx wrangler secret put SUPABASE_URL
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put SUPABASE_PUBLISHABLE_KEY
 npx wrangler secret put PLATFORM_OPERATOR_EMAILS
-npx wrangler secret put CF_ACCESS_TEAM_DOMAIN
-npx wrangler secret put CF_ACCESS_AUD
 npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8
 npm run deploy
 ```
 
 Set `ALLOWED_ORIGIN` in `wrangler.toml` to the exact trusted browser origin before deployment. For a custom domain, add a Worker route/custom domain in Cloudflare and update the license issuer in `src/index.ts` to that stable HTTPS origin before issuing production licenses.
 
-The audit actor is the verified Cloudflare Access email identity. Protect the custom domain with an Access policy requiring MFA and restrict it to the configured operator allowlist.
+The audit actor is the verified Supabase Auth email identity. Require a confirmed account, the configured operator allowlist and a verified TOTP factor (AAL2).
 
 ## API examples
 
@@ -202,8 +201,8 @@ The activation code is returned once. Only its SHA-256 hash is stored centrally.
 - The activation, heartbeat and activation-code issuance operations run in PostgreSQL functions to keep checks, state changes and audit records transactional.
 - The hardening migration serializes new registrations per organization, permits safe retries of the same redeemed activation code by the same installation, rejects reuse by another installation, and records blocked heartbeat outcomes without rolling back their audit events.
 - Heartbeats require a random per-installation secret. Only its SHA-256 hash is stored centrally; the secret must be persisted securely by the Windows client and must never be sent in a URL.
-- The Worker includes organization/subscription provisioning, installation listing/revocation and audit APIs. Cloudflare Access MFA is a deployment prerequisite, not enabled automatically by the code. Request-rate limiting, alerting, operator role separation and automated backup verification remain rollout tasks.
-- The Windows POS verifies signed tokens locally and enforces the seven-day offline allowance. Production rollout still requires a deployed Worker/Supabase project, a production signing key, Cloudflare Access MFA policy, and end-to-end installation testing.
+- The Worker includes organization/subscription provisioning, installation listing/revocation and audit APIs. Supabase Auth TOTP MFA is enforced by the Worker; the operator enrolls a factor during first portal login. Request-rate limiting, alerting, operator role separation and automated backup verification remain rollout tasks.
+- The Windows POS verifies signed tokens locally and enforces the seven-day offline allowance. Production rollout still requires a deployed Worker/Supabase project, a production signing key, confirmed operator account with TOTP MFA, and end-to-end installation testing.
 - A heartbeat outage must never block checkout. Local license verification and offline policy must be implemented and tested before production activation is enabled.
 - The Worker now signs the same capability codes and plan levels as `src/services/subscription-entitlement.service.ts`: Essentiel (149), Professionnel (249), Entreprise (299), perpetual/time-limited FREE, and grandfathered LEGACY. Expired, cancelled, suspended or unprovisioned subscriptions receive only `data.read` and `data.export`; unknown active plan codes fail closed.
 - The local Windows client must still verify the signature and enforce the signed capability set, including the seven-day offline transition to read/export.
