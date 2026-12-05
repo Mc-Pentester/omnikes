@@ -539,6 +539,8 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
   $('create-payment').addEventListener('submit', async (event) => {
     event.preventDefault(); clearError();
     if (!state.selected) { showError('Sélectionnez une organisation.'); return; }
+    const submitButton = $('create-payment').querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
     try {
       const result = await api('/operator/organizations/' + encodeURIComponent(state.selected.id) + '/payments', {
         method: 'POST',
@@ -556,6 +558,7 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
       $('payment-link-summary').textContent = 'Montant demandé : ' + result.amount + ' ' + result.currency + ' — statut : ' + result.status;
       $('payment-link-result').classList.remove('hidden');
     } catch (error) { showError(error.message); }
+    finally { if (submitButton) submitButton.disabled = false; }
   });
   $('copy-payment-link').addEventListener('click', async () => {
     try {
