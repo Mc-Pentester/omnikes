@@ -7,7 +7,8 @@
     "typecheck": "tsc --noEmit",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
-    "test:entitlements": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test:entitlements": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:operator-api": "node --experimental-strip-types --test tests/operator-api.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",
