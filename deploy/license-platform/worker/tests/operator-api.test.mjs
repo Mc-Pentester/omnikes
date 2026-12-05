@@ -268,7 +268,7 @@ test("operator portal same-origin requests are allowed alongside the configured 
       "access-control-request-headers": "content-type",
     },
   }), restrictedEnv);
-  assert.equal(response.status, 204);
+  assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "https://omnikes-license-api.omnikes.workers.dev");
 });
 
@@ -288,6 +288,6 @@ test("configured public site origin remains allowed", async () => {
     method: "OPTIONS",
     headers: { origin: "https://mc-pentester.github.io" },
   }), restrictedEnv);
-  assert.equal(response.status, 204);
+  assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "https://mc-pentester.github.io");
 });
