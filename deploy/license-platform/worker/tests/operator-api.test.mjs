@@ -74,7 +74,7 @@ test("operator API rejects a valid Supabase session whose user is outside the al
 test("operator API rejects AAL1 sessions even when the email is allowlisted", async () => {
   const originalFetch = globalThis.fetch;
   let rpcCalled = false;
-  globalThis.fetch = async (input) => {
+  globalThis.fetch = async (input, init = {}) => {
     if (String(input).endsWith("/auth/v1/user")) return userResponse();
     rpcCalled = true;
     return new Response("{}", { status: 200 });
