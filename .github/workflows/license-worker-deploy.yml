@@ -7,6 +7,12 @@ on:
     paths:
       - "deploy/license-platform/worker/**"
       - ".github/workflows/license-worker-deploy.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "deploy/license-platform/worker/**"
+      - ".github/workflows/license-worker-deploy.yml"
   workflow_dispatch:
 
 permissions:
@@ -44,6 +50,7 @@ jobs:
         run: npm run test:entitlements
 
       - name: Require Cloudflare deployment credentials
+        if: github.event_name != 'pull_request'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -58,12 +65,14 @@ jobs:
           }
 
       - name: Deploy Worker to its workers.dev endpoint
+        if: github.event_name != 'pull_request'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.temporary.toml
 
       - name: Verify deployed health endpoint
+        if: github.event_name != 'pull_request'
         run: |
           endpoint="https://omnikes-license-api.omnikes.workers.dev/health"
           for attempt in $(seq 1 12); do
