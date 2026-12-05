@@ -443,7 +443,7 @@ export default {
         // Supabase exposes the enrolled MFA factor list through PostgREST,
         // not GET /auth/v1/factors (which returns 405 on Auth).
         const factorResponse = await fetch(
-          env.SUPABASE_URL.replace(/\\/$/, "") +
+          env.SUPABASE_URL.replace(/\/$/, "") +
             "/rest/v1/auth/factors?select=id,factor_type,status,friendly_name",
           {
             method: "GET",
