@@ -390,7 +390,7 @@ export default {
       }
 
       const email = await operatorEmail(request, env);
-      if (url.pathname.startsWith("/operator/") && !email) {
+      if (url.pathname.startsWith("/operator/") && url.pathname !== "/operator/" && !email) {
         return json({ error: "OPERATOR_ACCESS_DENIED" }, 401, allowedOrigin);
       }
       const actor = email ?? "";
