@@ -256,3 +256,38 @@ test("TOTP enrollment is limited to an authenticated allowlisted Supabase user",
     assert.deepEqual(enrollmentBody, { factor_type: "totp", friendly_name: "OmniKes operator" });
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("operator portal same-origin requests are allowed alongside the configured public site", async () => {
+  const restrictedEnv = { ...env, ALLOWED_ORIGIN: "https://mc-pentester.github.io" };
+  const response = await worker.fetch(new Request("https://omnikes-license-api.omnikes.workers.dev/operator/auth/login", {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://omnikes-license-api.omnikes.workers.dev",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type",
+    },
+  }), restrictedEnv);
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://omnikes-license-api.omnikes.workers.dev");
+});
+
+test("operator API still rejects unrelated cross-origin requests", async () => {
+  const restrictedEnv = { ...env, ALLOWED_ORIGIN: "https://mc-pentester.github.io" };
+  const response = await worker.fetch(new Request("https://omnikes-license-api.omnikes.workers.dev/operator/auth/login", {
+    method: "OPTIONS",
+    headers: { origin: "https://attacker.example.test" },
+  }), restrictedEnv);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "ORIGIN_NOT_ALLOWED" });
+});
+
+test("configured public site origin remains allowed", async () => {
+  const restrictedEnv = { ...env, ALLOWED_ORIGIN: "https://mc-pentester.github.io" };
+  const response = await worker.fetch(new Request("https://omnikes-license-api.omnikes.workers.dev/v1/activations", {
+    method: "OPTIONS",
+    headers: { origin: "https://mc-pentester.github.io" },
+  }), restrictedEnv);
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://mc-pentester.github.io");
+});
