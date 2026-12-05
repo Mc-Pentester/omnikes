@@ -131,7 +131,7 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
   const originalFetch = globalThis.fetch;
   const accessToken = token({ aal: "aal1" });
   const refreshToken = "refresh-token-for-test";
-  globalThis.fetch = async (input) => {
+  globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     if (url.includes("/auth/v1/token?grant_type=password")) {
       return new Response(JSON.stringify({
