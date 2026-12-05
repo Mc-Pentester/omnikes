@@ -109,6 +109,7 @@ Depuis `deploy/license-platform/worker` :
 npm install
 npm run typecheck
 npm run test:entitlements
+npm run test:operator-api
 npx wrangler login
 ```
 
@@ -122,10 +123,11 @@ npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config wrangler.temporary.to
 npx wrangler secret put SUPABASE_PUBLISHABLE_KEY --config wrangler.temporary.toml
 npx wrangler secret put PLATFORM_OPERATOR_EMAILS --config wrangler.temporary.toml
 npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8 --config wrangler.temporary.toml
+```
 
 Vérifier chaque secret dans le tableau de bord Cloudflare sans afficher ni copier sa valeur. Ne pas mettre ces valeurs dans `[vars]`, `.dev.vars` versionné, GitHub Variables ou l'installateur.
 
-Déployer la phase temporaire seulement après validation de la base, du hostname `workers.dev`, de la politique Access et des bindings :
+Déployer la phase temporaire seulement après validation de la base, du hostname `workers.dev`, de la configuration Supabase Auth et des bindings :
 
 ```sh
 npx wrangler deploy --config wrangler.temporary.toml
@@ -133,13 +135,13 @@ npx wrangler deploy --config wrangler.temporary.toml
 
 L'URL exacte est affichée par Wrangler. Elle suit normalement le format `https://omnikes-license-api.<sous-domaine-du-compte>.workers.dev`. Remplacer les exemples de ce guide par la valeur réellement affichée ; ne pas inventer le sous-domaine du compte.
 
-Pour la phase officielle, après rattachement de `licenses.omnikes.com`, utiliser le fichier `wrangler.toml` (qui conserve `workers_dev = false`) et `npm run deploy`. Ne pas lancer cette commande de production avant la configuration du Custom Domain et d'Access.
+Pour la phase officielle, après rattachement de `licenses.omnikes.com`, utiliser le fichier `wrangler.toml` (qui conserve `workers_dev = false`) et `npm run deploy`. Ne pas lancer cette commande de production avant la configuration du Custom Domain.
 
 Puis contrôler :
 
 - `GET <URL_API_ACTIVE>/health` renvoie HTTP 200 (utiliser l'URL `workers.dev` temporaire ou le domaine officiel selon la phase). Ce endpoint confirme uniquement la liveness du Worker, pas la connexion Supabase.
 - Une requête opérateur sans session Supabase Auth valide est refusée.
-- Un e-mail non autorisé est refusé même avec une session Access valide.
+- Un e-mail non autorisé est refusé même avec un jeton AAL2 valide.
 - Le portail opérateur est accessible uniquement après MFA et vérification de l'e-mail.
 - Une activation sans rate-limit binding opérationnel échoue fermée ; un excès de requêtes renvoie HTTP 429.
 
