@@ -229,6 +229,9 @@ begin
   if v_payment.status = 'SUCCEEDED' then
     return jsonb_build_object('status', v_payment.status, 'subscriptionId', v_payment.subscription_id);
   end if;
+  if v_payment.status in ('FAILED','CANCELLED','REFUNDED','DISPUTED') then
+    return jsonb_build_object('status', v_payment.status, 'subscriptionId', v_payment.subscription_id);
+  end if;
 
   if p_status = 'failed' then
     update public.license_payments set status = 'FAILED',
