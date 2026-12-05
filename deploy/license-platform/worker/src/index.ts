@@ -209,7 +209,8 @@ export default {
     // this Worker (the operator portal is hosted by the Worker itself).
     const isOperatorRoute = url.pathname === "/operator" || url.pathname.startsWith("/operator/");
     const isCheckoutRoute = url.pathname.startsWith("/checkout/");
-    const originAllowed = !origin || configuredOrigin === "*" ||
+    const isPaymentWebhook = url.pathname === "/v1/payments/tranzak/webhook";
+    const originAllowed = isPaymentWebhook || !origin || configuredOrigin === "*" ||
       origin === configuredOrigin || ((isOperatorRoute || isCheckoutRoute) && origin === url.origin);
     const allowedOrigin = origin
       ? (originAllowed ? origin : configuredOrigin === "*" ? "*" : configuredOrigin)
