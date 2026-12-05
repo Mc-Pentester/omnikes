@@ -203,7 +203,7 @@ export default {
       : configuredOrigin;
     if (request.method === "OPTIONS") {
       return originAllowed
-        ? json({}, 204, allowedOrigin)
+        ? json({}, 200, allowedOrigin)
         : json({ error: "ORIGIN_NOT_ALLOWED" }, 403, allowedOrigin);
     }
     if (!originAllowed) {
