@@ -62,6 +62,16 @@ L'issuer est ici un identifiant logique stable, pas l'adresse à laquelle le cli
 
 Ne jamais copier des données POS réelles dans ce projet.
 
+### 3.1 Provisionner le compte opérateur
+
+1. Dans Supabase Dashboard, ouvrir **Authentication → Settings** et désactiver **Allow new users to sign up**. Le portail ne doit pas proposer d'inscription publique.
+2. Ouvrir **Authentication → Users → Add user → Create new user**.
+3. Créer le compte avec l'adresse e-mail opérateur approuvée. L'adresse doit être confirmée (auto-confirmation au moment de la création ou confirmation par e-mail).
+4. Définir un mot de passe unique et robuste, conservé dans un gestionnaire de mots de passe. Ne jamais le placer dans GitHub, dans un ticket ou dans le Worker.
+5. Dans le secret Cloudflare Worker PLATFORM_OPERATOR_EMAILS, inscrire exactement cette adresse. L'allowlist est le contrôle d'autorisation supplémentaire ; créer un compte Supabase seul ne donne aucun droit opérateur.
+6. Au premier accès à /operator/, utiliser ce compte et suivre l'enrôlement TOTP avec une application d'authentification. Le portail ne donne accès aux données qu'après vérification réussie du second facteur (AAL2).
+7. Conserver les codes de récupération de l'application d'authentification hors du poste principal. Si l'appareil TOTP est perdu, utiliser la procédure de récupération du compte Supabase, puis révoquer les sessions concernées.
+
 ## 4. Générer la paire de clés Ed25519 de production
 
 Effectuer cette opération sur un poste sécurisé, jamais dans un runner CI ou un terminal partagé. Créer un dossier temporaire protégé par les permissions du compte système.
