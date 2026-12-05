@@ -132,6 +132,41 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
                 <pre id="activation-code"></pre>
                 <button id="copy-code" class="secondary small" type="button">Copier le code</button>
               </div>
+
+            </form>
+            <form id="create-payment">
+              <h3>Créer un lien de paiement</h3>
+              <p class="foot">Le client paie par portefeuille mobile en Haïti ou par carte à l’international. L’abonnement est activé après confirmation du prestataire.</p>
+              <div class="form-grid">
+                <label>Forfait
+                  <select id="payment-plan">
+                    <option value="OMNIKES_149">Essentiel</option>
+                    <option value="OMNIKES_249">Professionnel</option>
+                    <option value="OMNIKES_299">Entreprise</option>
+                  </select>
+                </label>
+                <label>Facturation
+                  <select id="payment-interval">
+                    <option value="ANNUAL">Annuelle — 149 / 249 / 299 USD</option>
+                    <option value="MONTHLY">Mensuelle — 14,99 / 24,99 / 29,99 USD</option>
+                  </select>
+                </label>
+                <label>Moyen de paiement
+                  <select id="payment-method">
+                    <option value="moncash">MonCash — Haïti</option>
+                    <option value="natcash">NatCash — Haïti</option>
+                    <option value="card">Visa / Mastercard — international</option>
+                  </select>
+                </label>
+                <label>Nom du payeur<input id="payment-customer-name" required minlength="2" maxlength="160"></label>
+                <label>E-mail du payeur (facultatif)<input id="payment-customer-email" type="email" maxlength="254"></label>
+              </div>
+              <div class="form-actions"><button type="submit">Générer le lien de paiement</button></div>
+              <div id="payment-link-result" class="hidden" style="margin-top:12px">
+                <p id="payment-link-summary"></p>
+                <a id="payment-link" target="_blank" rel="noopener noreferrer"></a>
+                <div class="form-actions"><button id="copy-payment-link" class="secondary small" type="button">Copier le lien</button></div>
+              </div>
             </form>
           </div>
         </section>
@@ -499,6 +534,34 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
       $('create-sub').reset(); $('sub-start').value = toLocalInput(new Date()); configureSubscriptionFields();
       await refreshAll();
     } catch (error) { showError(error.message); }
+  });
+
+  $('create-payment').addEventListener('submit', async (event) => {
+    event.preventDefault(); clearError();
+    if (!state.selected) { showError('Sélectionnez une organisation.'); return; }
+    try {
+      const result = await api('/operator/organizations/' + encodeURIComponent(state.selected.id) + '/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          planCode: $('payment-plan').value,
+          billingInterval: $('payment-interval').value,
+          paymentMethod: $('payment-method').value,
+          customerName: $('payment-customer-name').value.trim(),
+          customerEmail: $('payment-customer-email').value.trim()
+        })
+      });
+      if (!result.checkoutUrl) throw new Error('La plateforme n’a pas renvoyé de lien de paiement.');
+      $('payment-link').href = result.checkoutUrl;
+      $('payment-link').textContent = result.checkoutUrl;
+      $('payment-link-summary').textContent = 'Montant demandé : ' + result.amount + ' ' + result.currency + ' — statut : ' + result.status;
+      $('payment-link-result').classList.remove('hidden');
+    } catch (error) { showError(error.message); }
+  });
+  $('copy-payment-link').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('payment-link').href);
+      $('copy-payment-link').textContent = 'Copié';
+    } catch { showError('Copie automatique indisponible. Copiez le lien affiché manuellement.'); }
   });
   $('create-code').addEventListener('submit', async (event) => {
     event.preventDefault(); clearError();
