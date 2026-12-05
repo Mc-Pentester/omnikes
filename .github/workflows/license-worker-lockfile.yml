@@ -1,0 +1,53 @@
+name: Verify and repair npm lockfiles
+
+on:
+  push:
+    branches:
+      - fix/cloudflare-worker-lockfile
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "deploy/license-platform/worker/package.json"
+      - ".github/workflows/license-worker-lockfile.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  lockfiles:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/cloudflare-worker-lockfile
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Repair root production dependency lockfile
+        run: |
+          npm audit fix --package-lock-only --ignore-scripts --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --omit=dev
+
+      - name: Generate and verify license Worker lockfile
+        working-directory: deploy/license-platform/worker
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Commit verified lockfiles
+        run: |
+          git add package-lock.json deploy/license-platform/worker/package-lock.json
+          if git diff --cached --quiet; then
+            echo "No lockfile changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "fix(deps): update vulnerable transitive packages and worker lockfile"
+          git push origin HEAD:fix/cloudflare-worker-lockfile
