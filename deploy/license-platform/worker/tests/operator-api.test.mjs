@@ -25,12 +25,13 @@ function token({ aal = "aal2", exp = Math.floor(Date.now() / 1000) + 600 } = {})
 function authHeaders(accessToken, extra = {}) {
   return { authorization: "Bearer " + accessToken, ...extra };
 }
-function userResponse(email = "operator@example.test") {
+function userResponse(email = "operator@example.test", factors = []) {
   return new Response(JSON.stringify({
     id: "operator-user-id",
     email,
     email_confirmed_at: "2026-12-01T00:00:00.000Z",
     is_anonymous: false,
+    factors,
   }), { status: 200, headers: { "content-type": "application/json" } });
 }
 function mockAuthAndRpc(rpcResponse = {}) {
@@ -138,10 +139,11 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
         access_token: accessToken, refresh_token: refreshToken, token_type: "bearer", expires_in: 3600,
       }), { status: 200 });
     }
-    if (url.endsWith("/auth/v1/user")) return userResponse();
-    if (url.endsWith("/auth/v1/factors")) {
-      return new Response(JSON.stringify({ totp: [{ id: "11111111-1111-4111-8111-111111111111", status: "verified" }] }), { status: 200 });
-    }
+    if (url.endsWith("/auth/v1/user")) return userResponse("operator@example.test", [
+      { id: "11111111-1111-4111-8111-111111111111", factor_type: "totp", status: "verified", friendly_name: "OmniKes operator" },
+      { id: "22222222-2222-4222-8222-222222222222", factor_type: "totp", status: "unverified", friendly_name: "Pending setup" },
+    ]);
+    assert.ok(!url.endsWith("/auth/v1/factors"), "login must not call unsupported GET /factors");
     throw new Error("Unexpected upstream request: " + url);
   };
   try {
