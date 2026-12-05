@@ -9,7 +9,7 @@ Public machine endpoints:
 - `POST /v1/activations`: redeem a one-time activation code and return an Ed25519-signed license.
 - `POST /v1/installations/{installationId}/heartbeat`: refresh the signed license using the per-installation secret.
 
-Operator endpoints (all protected by Cloudflare Access and an email allowlist):
+Operator endpoints (all protected by Supabase Auth, an email allowlist and mandatory TOTP MFA):
 - `GET /operator/dashboard`: organization, subscription, installation and recent-event totals.
 - `GET /operator/organizations`: organizations, subscription summaries and active installation counts.
 - `POST /operator/organizations`: create an organization.
@@ -22,7 +22,7 @@ Operator endpoints (all protected by Cloudflare Access and an email allowlist):
 
 ### Public API rate limits
 
-The Worker uses four Cloudflare Rate Limiting bindings. Activation is limited to
+The Worker uses five Cloudflare Rate Limiting bindings. Activation is limited to
 20 requests per IP per minute and 5 attempts per activation-code hash per
 minute. Heartbeats are limited to 120 requests per IP per minute and 30 per
 installation per minute. Keys are SHA-256 hashed before being passed to the
@@ -40,18 +40,20 @@ The administration UI is served by the Worker itself at `/operator/`; it does
 not depend on GitHub Pages or a second frontend host. It provides organization
 creation, subscription issuance/status changes, activation-code issuance,
 installation listing/revocation, dashboard counters and recent audit events.
-Every page and API request is independently checked against a signed Cloudflare
-Access JWT and the `PLATFORM_OPERATOR_EMAILS` allowlist. Configure a Cloudflare
-Access application covering `/operator/*` (and the bare `/operator` path if
-you want it redirected) and enforce MFA in the Access policy. The identity
-provider must provision the operator's email; the Worker does not create
-identity-provider accounts.
+The login page is public, but it exposes no organization or license data. The
+operator signs in with Supabase Auth using email and password, then completes
+a TOTP challenge. The Worker verifies every session against Supabase Auth's
+\`/auth/v1/user\` endpoint, checks the confirmed account email against
+\`PLATFORM_OPERATOR_EMAILS\`, and requires the Supabase JWT assurance claim
+\`aal2\` for every protected operator API. Access and refresh tokens are kept
+in page memory only; they are not written to localStorage or cookies. Password
+login is rate-limited per source IP and authentication fails closed.
 
-### Operator authentication
-
-Every `/operator/*` request must carry a Cloudflare Access `Cf-Access-Jwt-Assertion`. The Worker downloads the Access JWKS from the configured team domain, verifies the RS256 signature, issuer, application audience, subject and token time claims, then checks the verified JWT email against `PLATFORM_OPERATOR_EMAILS`. The legacy `cf-access-authenticated-user-email` header is ignored; a caller cannot gain access by spoofing it. If the JWT, key endpoint, issuer or audience configuration is missing or invalid, access fails closed.
-
-Create a Cloudflare Access application for the Worker custom domain and a policy requiring MFA. Configure `CF_ACCESS_TEAM_DOMAIN` with the exact HTTPS team issuer (for example `https://example.cloudflareaccess.com`) and `CF_ACCESS_AUD` with that Access application's audience tag. Set `PLATFORM_OPERATOR_EMAILS` to a comma-separated allowlist of operator email addresses. The Worker has `workers_dev = false` so the unprotected workers.dev hostname is not exposed. Do not add a public bypass route. The service-role key and signing key remain Worker secrets; they are never returned to the browser.
+Provision the operator as an existing, confirmed user in Supabase
+Authentication. Disable public sign-ups in Supabase Auth settings. On first
+login, the portal guides the operator through TOTP enrollment and verification.
+Supabase MFA must have TOTP enrollment and verification enabled. The service-role
+key and private signing key are never sent to the browser.
 
 ## Provision a dedicated Supabase project
 
