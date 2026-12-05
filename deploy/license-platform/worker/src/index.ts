@@ -297,11 +297,79 @@ export default {
         if (!response.ok || !payload) return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
         const user = await verifyOperator(env, String(payload.accessToken), false);
         if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 403, allowedOrigin);
+        const factorResponse = await authRequest(env, "factors", { method: "GET" }, String(payload.accessToken));
+        const factorData: unknown = await factorResponse.json().catch(() => null);
+        const totpFactors = isObject(factorData) && Array.isArray(factorData.totp)
+          ? factorData.totp.filter((factor): factor is JsonObject =>
+              isObject(factor) && factor.status === "verified" && typeof factor.id === "string")
+              .map((factor) => ({ id: factor.id, friendlyName: factor.friendly_name ?? "Authenticator" }))
+          : [];
         return json({
           session: payload,
           email: user.email,
           aal: getAal(String(payload.accessToken)),
+          factors: totpFactors,
         }, 200, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/operator/auth/mfa/enroll") {
+        const body = await readObject(request);
+        const accessToken = typeof body?.accessToken === "string" ? body.accessToken : "";
+        const user = await verifyOperator(env, accessToken, false);
+        if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 401, allowedOrigin);
+        const response = await authRequest(env, "factors", {
+          method: "POST",
+          body: JSON.stringify({ factor_type: "totp", friendly_name: "OmniKes operator" }),
+        }, accessToken);
+        const factor: unknown = await response.json().catch(() => null);
+        if (!response.ok || !isObject(factor) || typeof factor.id !== "string" ||
+            !isObject(factor.totp) || typeof factor.totp.qr_code !== "string" ||
+            typeof factor.totp.secret !== "string") {
+          return json({ error: "OPERATOR_MFA_ENROLLMENT_FAILED" }, 400, allowedOrigin);
+        }
+        return json({
+          factorId: factor.id,
+          qrCode: factor.totp.qr_code,
+          secret: factor.totp.secret,
+        }, 201, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/operator/auth/mfa/challenge") {
+        const body = await readObject(request);
+        const accessToken = typeof body?.accessToken === "string" ? body.accessToken : "";
+        const factorId = typeof body?.factorId === "string" ? body.factorId : "";
+        const user = await verifyOperator(env, accessToken, false);
+        if (!user || !parseUuid(factorId)) return json({ error: "OPERATOR_ACCESS_DENIED" }, 401, allowedOrigin);
+        const response = await authRequest(env, "factors/" + factorId + "/challenge", {
+          method: "POST", body: JSON.stringify({}),
+        }, accessToken);
+        const challenge: unknown = await response.json().catch(() => null);
+        if (!response.ok || !isObject(challenge) || typeof challenge.id !== "string") {
+          return json({ error: "OPERATOR_MFA_CHALLENGE_FAILED" }, 400, allowedOrigin);
+        }
+        return json({ challengeId: challenge.id }, 200, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/operator/auth/mfa/verify") {
+        const body = await readObject(request);
+        const accessToken = typeof body?.accessToken === "string" ? body.accessToken : "";
+        const factorId = typeof body?.factorId === "string" ? body.factorId : "";
+        const challengeId = typeof body?.challengeId === "string" ? body.challengeId : "";
+        const code = typeof body?.code === "string" ? body.code.trim() : "";
+        const user = await verifyOperator(env, accessToken, false);
+        if (!user || !parseUuid(factorId) || !parseUuid(challengeId) || !/^\\d{6,8}$/.test(code)) {
+          return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        }
+        const response = await authRequest(env, "factors/" + factorId + "/verify", {
+          method: "POST",
+          body: JSON.stringify({ challenge_id: challengeId, code }),
+        }, accessToken);
+        const session: unknown = await response.json().catch(() => null);
+        const payload = readSession(session);
+        if (!response.ok || !payload) return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        const verified = await verifyOperator(env, String(payload.accessToken), true);
+        if (!verified) return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        return json({ session: payload, email: verified.email, aal: "aal2" }, 200, allowedOrigin);
       }
 
       if (request.method === "POST" && url.pathname === "/operator/auth/refresh") {
