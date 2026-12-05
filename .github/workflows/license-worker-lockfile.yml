@@ -36,15 +36,13 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Commit lockfile
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          if git -C "$GITHUB_WORKSPACE" diff --quiet -- deploy/license-platform/worker/package-lock.json; then
+          git -C "$GITHUB_WORKSPACE" add deploy/license-platform/worker/package-lock.json
+          if git -C "$GITHUB_WORKSPACE" diff --cached --quiet -- deploy/license-platform/worker/package-lock.json; then
             echo "No package-lock.json change to commit."
             exit 0
           fi
           git -C "$GITHUB_WORKSPACE" config user.name "github-actions[bot]"
           git -C "$GITHUB_WORKSPACE" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$GITHUB_WORKSPACE" add deploy/license-platform/worker/package-lock.json
           git -C "$GITHUB_WORKSPACE" commit -m "build(worker): add npm lockfile"
           git -C "$GITHUB_WORKSPACE" push origin HEAD:fix/cloudflare-worker-lockfile
