@@ -27,7 +27,7 @@ import { POST } from '@omnikes/app/api/products/route';
 describe('POST /api/products subscription entitlement', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(requireCurrentOrganizationId).mockResolvedValue('org-test');
+    vi.mocked(requireCurrentOrganizationId).mockResolvedValue('c12345678901234567890123');
     vi.mocked(requirePermission).mockResolvedValue(undefined);
   });
 
@@ -53,7 +53,7 @@ describe('POST /api/products subscription entitlement', () => {
 
     expect(response.status).toBe(201);
     expect(productService.create).toHaveBeenCalledWith(
-      'org-test',
+      'c12345678901234567890123',
       expect.objectContaining({
         name: 'Produit sans coût',
         variants: [expect.objectContaining({ sku: 'SKU-TEST', price: 100 })],
