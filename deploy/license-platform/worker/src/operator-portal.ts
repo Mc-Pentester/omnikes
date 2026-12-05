@@ -5,7 +5,7 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => entities[character] ?? character);
 }
 
-export function renderOperatorPortal(actorEmail: string, nonce: string): string {
+export function renderOperatorPortal(_actorEmail: string, nonce: string): string {
   return `<!doctype html>
 <html lang="fr">
 <head>
@@ -44,9 +44,31 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
 <body>
 <header>
   <div><div class="brand">OmniKès</div><div class="subbrand">Plateforme centrale de licences</div></div>
-  <div class="actor">Session opérateur protégée par Cloudflare Access<br><strong>${escapeHtml(actorEmail)}</strong></div>
+  <div class="actor">Session sécurisée par Supabase Auth + MFA TOTP<br><strong id="operator-email">Non connecté</strong> <button id="logout" class="secondary small hidden" type="button">Déconnexion</button></div>
 </header>
 <main>
+  <section id="login-panel" class="panel">
+    <h2>Connexion opérateur</h2>
+    <p>Accès réservé à l'adresse autorisée. Une vérification par application d'authentification (TOTP) est obligatoire.</p>
+    <form id="login-form" style="max-width:420px;margin-top:14px">
+      <label>Adresse e-mail<input id="login-email" type="email" autocomplete="username" required value="mscheilafr@gmail.com"></label>
+      <label style="margin-top:10px">Mot de passe<input id="login-password" type="password" autocomplete="current-password" required></label>
+      <div class="form-actions"><button type="submit">Se connecter</button></div>
+    </form>
+    <div id="mfa-panel" class="hidden" style="max-width:520px;margin-top:18px">
+      <h3>Vérification en deux étapes</h3>
+      <p id="mfa-instructions">Ouvre ton application d'authentification et saisis le code temporaire.</p>
+      <img id="mfa-qr" class="hidden" alt="QR code d'enrôlement TOTP" style="width:220px;max-width:100%;background:white;padding:8px;border-radius:8px">
+      <p id="mfa-secret" class="hidden" style="overflow-wrap:anywhere;margin:8px 0"></p>
+      <form id="mfa-form">
+        <label>Code de vérification<input id="mfa-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" minlength="6" maxlength="8" required></label>
+        <div class="form-actions"><button type="submit">Vérifier et ouvrir le portail</button></div>
+      </form>
+      <button id="begin-mfa-setup" class="secondary hidden" type="button">Configurer mon application d'authentification</button>
+    </div>
+    <div id="auth-error" role="alert" style="display:none;margin-top:12px;color:#ffb7b7"></div>
+  </section>
+  <div id="operator-workspace" class="hidden">
   <section class="intro">
     <div><h1>Portail opérateur</h1><p>Organisations, abonnements, installations et journal d’audit.</p></div>
     <button id="refresh" class="secondary" type="button">Actualiser les données</button>
@@ -120,6 +142,7 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
   </div>
   <section class="panel" style="margin-top:16px"><div class="section-head"><h3>Événements récents</h3><span class="muted">100 derniers événements</span></div><div id="events" class="table-wrap"><div class="empty">Chargement…</div></div></section>
   <div class="foot">Les actions sont journalisées côté plateforme. Ne partagez jamais les codes d’activation dans un canal public.</div>
+  </div>
 </main>
 <script nonce="${nonce}">
 (() => {
@@ -131,16 +154,119 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
     box.style.display = 'block';
   };
   const clearError = () => { $('error').textContent = ''; $('error').style.display = 'none'; };
-  const api = async (url, options) => {
+  let session = null;
+  let activeFactorId = '';
+  let activeChallengeId = '';
+  let enrollmentMode = false;
+  const authError = (message) => {
+    $('auth-error').textContent = String(message || 'Authentification impossible.');
+    $('auth-error').style.display = 'block';
+  };
+  const clearAuthError = () => { $('auth-error').textContent = ''; $('auth-error').style.display = 'none'; };
+  const api = async (url, options, allowRetry = true) => {
     const opts = options || {};
     const headers = new Headers(opts.headers || {});
     headers.set('Accept', 'application/json');
     if (opts.body) headers.set('Content-Type', 'application/json');
+    if (session && session.accessToken) headers.set('Authorization', 'Bearer ' + session.accessToken);
     const response = await fetch(url, { ...opts, headers, credentials: 'same-origin' });
     const data = await response.json().catch(() => ({}));
+    if (response.status === 401 && allowRetry && session && session.refreshToken && url !== '/operator/auth/refresh') {
+      const refreshed = await fetch('/operator/auth/refresh', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ refreshToken: session.refreshToken })
+      });
+      const refreshedData = await refreshed.json().catch(() => ({}));
+      if (refreshed.ok && refreshedData.session) {
+        session = refreshedData.session;
+        return api(url, options, false);
+      }
+      logout();
+    }
     if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
     return data;
   };
+  const showWorkspace = async (email) => {
+    $('login-panel').classList.add('hidden');
+    $('operator-workspace').classList.remove('hidden');
+    $('operator-email').textContent = email;
+    $('logout').classList.remove('hidden');
+    await refreshAll();
+  };
+  const requestMfaChallenge = async () => {
+    const result = await api('/operator/auth/mfa/challenge', {
+      method: 'POST', body: JSON.stringify({ accessToken: session.accessToken, factorId: activeFactorId })
+    });
+    activeChallengeId = result.challengeId;
+    $('mfa-panel').classList.remove('hidden');
+    $('mfa-instructions').textContent = enrollmentMode
+      ? 'Scanne le QR code dans ton application, puis saisis le code à six chiffres.'
+      : 'Saisis le code temporaire affiché par ton application d’authentification.';
+    $('mfa-code').focus();
+  };
+  const beginEnrollment = async () => {
+    const result = await api('/operator/auth/mfa/enroll', {
+      method: 'POST', body: JSON.stringify({ accessToken: session.accessToken })
+    });
+    activeFactorId = result.factorId;
+    enrollmentMode = true;
+    $('mfa-qr').src = result.qrCode;
+    $('mfa-qr').classList.remove('hidden');
+    $('mfa-secret').textContent = 'Clé de secours à conserver en lieu sûr : ' + result.secret;
+    $('mfa-secret').classList.remove('hidden');
+    $('begin-mfa-setup').classList.add('hidden');
+    await requestMfaChallenge();
+  };
+  const logout = () => {
+    session = null; activeFactorId = ''; activeChallengeId = '';
+    $('operator-workspace').classList.add('hidden');
+    $('login-panel').classList.remove('hidden');
+    $('operator-email').textContent = 'Non connecté';
+    $('logout').classList.add('hidden');
+    $('mfa-panel').classList.add('hidden');
+    $('mfa-qr').classList.add('hidden');
+    $('mfa-secret').classList.add('hidden');
+    $('login-password').value = '';
+  };
+  $('login-form').addEventListener('submit', async (event) => {
+    event.preventDefault(); clearAuthError();
+    try {
+      const response = await fetch('/operator/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ email: $('login-email').value.trim(), password: $('login-password').value })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.session) throw new Error(result.error || 'OPERATOR_LOGIN_FAILED');
+      session = result.session;
+      if (result.aal === 'aal2') { await showWorkspace(result.email); return; }
+      const verifiedFactors = Array.isArray(result.factors) ? result.factors : [];
+      if (verifiedFactors.length) {
+        activeFactorId = verifiedFactors[0].id;
+        enrollmentMode = false;
+        await requestMfaChallenge();
+      } else {
+        $('mfa-panel').classList.remove('hidden');
+        $('mfa-instructions').textContent = 'Une application TOTP doit être configurée avant le premier accès.';
+        $('begin-mfa-setup').classList.remove('hidden');
+      }
+    } catch (error) { authError(error.message); }
+  });
+  $('begin-mfa-setup').addEventListener('click', () => beginEnrollment().catch((error) => authError(error.message)));
+  $('mfa-form').addEventListener('submit', async (event) => {
+    event.preventDefault(); clearAuthError();
+    try {
+      const result = await api('/operator/auth/mfa/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          accessToken: session.accessToken, factorId: activeFactorId,
+          challengeId: activeChallengeId, code: $('mfa-code').value.trim()
+        })
+      });
+      session = result.session;
+      await showWorkspace(result.email);
+    } catch (error) { authError(error.message); }
+  });
+  $('logout').addEventListener('click', logout);
   const formatDate = (value) => {
     if (!value) return '—';
     const date = new Date(value);
@@ -402,7 +528,7 @@ export function renderOperatorPortal(actorEmail: string, nonce: string): string 
   $('sub-start').value = toLocalInput(now);
   $('code-expiry').value = toLocalInput(new Date(now.getTime() + 7 * 86400000));
   configureSubscriptionFields();
-  refreshAll().catch((error) => showError(error.message));
+  logout();
 })();
 </script>
 </body>
