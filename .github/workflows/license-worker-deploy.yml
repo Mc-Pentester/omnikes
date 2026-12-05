@@ -49,6 +49,9 @@ jobs:
       - name: Run entitlement regression tests
         run: npm run test:entitlements
 
+      - name: Run operator authentication tests
+        run: npm run test:operator-api
+
       - name: Require Cloudflare deployment credentials
         if: github.event_name != 'pull_request'
         env:

@@ -1,5 +1,6 @@
 import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements.ts";
 import { renderOperatorPortal } from "./operator-portal.ts";
+import { authRequest, getAal, readBearer, readSession, verifyOperator } from "./operator-auth.ts";
 
 interface RateLimitBinding {
   limit(options: { key: string; delta?: number }): Promise<{ success: boolean }>;
@@ -8,9 +9,9 @@ interface RateLimitBinding {
 export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
+  SUPABASE_PUBLISHABLE_KEY: string;
   PLATFORM_OPERATOR_EMAILS: string;
-  CF_ACCESS_TEAM_DOMAIN?: string;
-  CF_ACCESS_AUD?: string;
+  OPERATOR_AUTH_IP_RATE_LIMITER: RateLimitBinding;
   ACTIVATION_IP_RATE_LIMITER: RateLimitBinding;
   ACTIVATION_CODE_RATE_LIMITER: RateLimitBinding;
   HEARTBEAT_IP_RATE_LIMITER: RateLimitBinding;
@@ -166,121 +167,11 @@ async function supabaseRpc<T>(env: Env, fn: string, body: JsonObject): Promise<T
   return payload as T;
 }
 
-type AccessJwk = JsonWebKey & { kid: string };
-type AccessKeyCache = { issuer: string; keys: AccessJwk[]; expiresAt: number };
-let accessKeyCache: AccessKeyCache | null = null;
-
-function accessIssuer(env: Env): string | null {
-  const configured = env.CF_ACCESS_TEAM_DOMAIN?.trim();
-  if (!configured) return null;
-  try {
-    const url = new URL(configured.includes("://") ? configured : "https://" + configured);
-    if (url.protocol !== "https:" || !url.hostname.endsWith(".cloudflareaccess.com") ||
-        url.pathname !== "/" || url.search || url.hash || url.username || url.password) return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
-}
-
-function decodeJwtObject(segment: string): JsonObject | null {
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(fromB64(segment)));
-    return isObject(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-async function loadAccessKeys(issuer: string, forceRefresh = false): Promise<AccessJwk[]> {
-  if (!forceRefresh && accessKeyCache && accessKeyCache.issuer === issuer &&
-      accessKeyCache.expiresAt > Date.now()) {
-    return accessKeyCache.keys;
-  }
-  const response = await fetch(new URL("/cdn-cgi/access/certs", issuer).toString(), {
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) return [];
-  const payload: unknown = await response.json().catch(() => null);
-  if (!isObject(payload) || !Array.isArray(payload.keys)) return [];
-  const keys: AccessJwk[] = [];
-  for (const candidate of payload.keys) {
-    if (!isObject(candidate) || candidate.kty !== "RSA" ||
-        typeof candidate.kid !== "string" ||
-        (candidate.alg !== undefined && candidate.alg !== "RS256") ||
-        (candidate.use !== undefined && candidate.use !== "sig")) continue;
-    keys.push(candidate as unknown as JsonWebKey & { kid: string });
-  }
-  if (keys.length > 0) {
-    accessKeyCache = { issuer, keys, expiresAt: Date.now() + 5 * 60 * 1000 };
-  }
-  return keys;
-}
-
-async function verifiedAccessEmail(request: Request, env: Env): Promise<string | null> {
-  try {
-    const issuer = accessIssuer(env);
-    const audience = env.CF_ACCESS_AUD?.trim();
-    const token = request.headers.get("cf-access-jwt-assertion")?.trim() ?? "";
-    if (!issuer || !audience || !token || token.length > 16384) return null;
-
-    const parts = token.split(".");
-    if (parts.length !== 3 || parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part))) return null;
-    const header = decodeJwtObject(parts[0]);
-    const claims = decodeJwtObject(parts[1]);
-    if (!header || !claims || header.alg !== "RS256" || typeof header.kid !== "string") return null;
-
-    const now = Math.floor(Date.now() / 1000);
-    const tokenAudiences = typeof claims.aud === "string"
-      ? [claims.aud]
-      : Array.isArray(claims.aud) ? claims.aud.filter((value): value is string => typeof value === "string") : [];
-    if (claims.iss !== issuer || !tokenAudiences.includes(audience) ||
-        typeof claims.exp !== "number" || !Number.isFinite(claims.exp) || claims.exp <= now ||
-        typeof claims.iat !== "number" || !Number.isFinite(claims.iat) || claims.iat > now + 30 ||
-        (claims.nbf !== undefined && (typeof claims.nbf !== "number" ||
-          !Number.isFinite(claims.nbf) || claims.nbf > now + 30)) ||
-        typeof claims.sub !== "string" || claims.sub.length < 1 || claims.sub.length > 256 ||
-        typeof claims.email !== "string" || claims.email.trim().length < 3 || claims.email.length > 254) {
-      return null;
-    }
-
-    let keys = await loadAccessKeys(issuer);
-    let jwk = keys.find((candidate) => candidate.kid === header.kid);
-    if (!jwk) {
-      keys = await loadAccessKeys(issuer, true);
-      jwk = keys.find((candidate) => candidate.kid === header.kid);
-    }
-    if (!jwk) return null;
-
-    const publicKey = await crypto.subtle.importKey(
-      "jwk",
-      jwk,
-      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-      false,
-      ["verify"],
-    );
-    const valid = await crypto.subtle.verify(
-      { name: "RSASSA-PKCS1-v1_5" },
-      publicKey,
-      fromB64(parts[2]),
-      new TextEncoder().encode(parts[0] + "." + parts[1]),
-    );
-    return valid ? claims.email.trim().toLowerCase() : null;
-  } catch {
-    // Fail closed if Access configuration, certificate retrieval, or signature
-    // verification is unavailable. Never fall back to a caller-supplied header.
-    return null;
-  }
-}
-
 async function operatorEmail(request: Request, env: Env): Promise<string | null> {
-  const email = await verifiedAccessEmail(request, env);
-  if (!email) return null;
-  const allowed = (typeof env.PLATFORM_OPERATOR_EMAILS === "string" ? env.PLATFORM_OPERATOR_EMAILS : "").split(",")
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean);
-  return allowed.includes(email) ? email : null;
+  const user = await verifyOperator(env, readBearer(request), true);
+  return user?.email ?? null;
 }
+
 function parseUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
 }
@@ -385,8 +276,121 @@ export default {
         return json({ license: signed.token, claims: signed.claims }, 200, allowedOrigin);
       }
 
+      if (request.method === "POST" && url.pathname === "/operator/auth/login") {
+        const ipLimit = await enforceRateLimit(
+          env.OPERATOR_AUTH_IP_RATE_LIMITER,
+          await sha256("operator-auth|" + clientIp(request)),
+          allowedOrigin,
+        );
+        if (ipLimit) return ipLimit;
+        const body = await readObject(request);
+        const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+        const password = typeof body?.password === "string" ? body.password : "";
+        if (email.length < 3 || email.length > 254 || password.length < 1 || password.length > 1024) {
+          return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
+        }
+        const response = await authRequest(env, "token?grant_type=password", {
+          method: "POST", body: JSON.stringify({ email, password }),
+        });
+        const session: unknown = await response.json().catch(() => null);
+        const payload = readSession(session);
+        if (!response.ok || !payload) return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
+        const user = await verifyOperator(env, String(payload.accessToken), false);
+        if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 403, allowedOrigin);
+        const factorResponse = await authRequest(env, "factors", { method: "GET" }, String(payload.accessToken));
+        const factorData: unknown = await factorResponse.json().catch(() => null);
+        const totpFactors = isObject(factorData) && Array.isArray(factorData.totp)
+          ? factorData.totp.filter((factor): factor is JsonObject =>
+              isObject(factor) && factor.status === "verified" && typeof factor.id === "string")
+              .map((factor) => ({ id: factor.id, friendlyName: factor.friendly_name ?? "Authenticator" }))
+          : [];
+        return json({
+          session: payload,
+          email: user.email,
+          aal: getAal(String(payload.accessToken)),
+          factors: totpFactors,
+        }, 200, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/operator/auth/mfa/enroll") {
+        const body = await readObject(request);
+        const accessToken = typeof body?.accessToken === "string" ? body.accessToken : "";
+        const user = await verifyOperator(env, accessToken, false);
+        if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 401, allowedOrigin);
+        const response = await authRequest(env, "factors", {
+          method: "POST",
+          body: JSON.stringify({ factor_type: "totp", friendly_name: "OmniKes operator" }),
+        }, accessToken);
+        const factor: unknown = await response.json().catch(() => null);
+        if (!response.ok || !isObject(factor) || typeof factor.id !== "string" ||
+            !isObject(factor.totp) || typeof factor.totp.qr_code !== "string" ||
+            typeof factor.totp.secret !== "string") {
+          return json({ error: "OPERATOR_MFA_ENROLLMENT_FAILED" }, 400, allowedOrigin);
+        }
+        return json({
+          factorId: factor.id,
+          qrCode: factor.totp.qr_code,
+          secret: factor.totp.secret,
+        }, 201, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/operator/auth/mfa/challenge") {
+        const body = await readObject(request);
+        const accessToken = typeof body?.accessToken === "string" ? body.accessToken : "";
+        const factorId = typeof body?.factorId === "string" ? body.factorId : "";
+        const user = await verifyOperator(env, accessToken, false);
+        if (!user || !parseUuid(factorId)) return json({ error: "OPERATOR_ACCESS_DENIED" }, 401, allowedOrigin);
+        const response = await authRequest(env, "factors/" + factorId + "/challenge", {
+          method: "POST", body: JSON.stringify({}),
+        }, accessToken);
+        const challenge: unknown = await response.json().catch(() => null);
+        if (!response.ok || !isObject(challenge) || typeof challenge.id !== "string") {
+          return json({ error: "OPERATOR_MFA_CHALLENGE_FAILED" }, 400, allowedOrigin);
+        }
+        return json({ challengeId: challenge.id }, 200, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/operator/auth/mfa/verify") {
+        const body = await readObject(request);
+        const accessToken = typeof body?.accessToken === "string" ? body.accessToken : "";
+        const factorId = typeof body?.factorId === "string" ? body.factorId : "";
+        const challengeId = typeof body?.challengeId === "string" ? body.challengeId : "";
+        const code = typeof body?.code === "string" ? body.code.trim() : "";
+        const user = await verifyOperator(env, accessToken, false);
+        if (!user || !parseUuid(factorId) || !parseUuid(challengeId) || !/^\d{6,8}$/.test(code)) {
+          return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        }
+        const response = await authRequest(env, "factors/" + factorId + "/verify", {
+          method: "POST",
+          body: JSON.stringify({ challenge_id: challengeId, code }),
+        }, accessToken);
+        const session: unknown = await response.json().catch(() => null);
+        const payload = readSession(session);
+        if (!response.ok || !payload) return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        const verified = await verifyOperator(env, String(payload.accessToken), true);
+        if (!verified) return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        return json({ session: payload, email: verified.email, aal: "aal2" }, 200, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/operator/auth/refresh") {
+        const body = await readObject(request);
+        const refreshToken = typeof body?.refreshToken === "string" ? body.refreshToken.trim() : "";
+        if (refreshToken.length < 20 || refreshToken.length > 4096) {
+          return json({ error: "OPERATOR_SESSION_INVALID" }, 401, allowedOrigin);
+        }
+        const response = await authRequest(env, "token?grant_type=refresh_token", {
+          method: "POST", body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        const session: unknown = await response.json().catch(() => null);
+        const payload = readSession(session);
+        if (!response.ok || !payload) return json({ error: "OPERATOR_SESSION_INVALID" }, 401, allowedOrigin);
+        const user = await verifyOperator(env, String(payload.accessToken), true);
+        if (!user) return json({ error: "OPERATOR_MFA_REQUIRED_OR_ACCESS_DENIED" }, 401, allowedOrigin);
+        return json({ session: payload, email: user.email, aal: "aal2" }, 200, allowedOrigin);
+      }
+
       const email = await operatorEmail(request, env);
-      if (url.pathname.startsWith("/operator/") && !email) {
+      if (url.pathname.startsWith("/operator/") && url.pathname !== "/operator/" && !email) {
         return json({ error: "OPERATOR_ACCESS_DENIED" }, 401, allowedOrigin);
       }
       const actor = email ?? "";
@@ -397,6 +401,7 @@ export default {
           "default-src 'none'",
           `script-src 'nonce-${nonce}'`,
           "style-src 'unsafe-inline'",
+          "img-src data:",
           "connect-src 'self'",
           "form-action 'self'",
           "base-uri 'none'",

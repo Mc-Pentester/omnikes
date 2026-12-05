@@ -23,6 +23,14 @@ namespace_id = "194002"
 limit = 5
 period = 60
 
+# Operator password login is rate-limited per source IP.
+[[ratelimits]]
+name = "OPERATOR_AUTH_IP_RATE_LIMITER"
+namespace_id = "194005"
+[ratelimits.simple]
+limit = 10
+period = 60
+
 # Heartbeats are normally daily; these limits allow temporary retry bursts.
 [[ratelimits]]
 name = "HEARTBEAT_IP_RATE_LIMITER"

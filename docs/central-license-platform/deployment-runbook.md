@@ -18,7 +18,7 @@ Ce guide déploie uniquement le service de licences. Il ne déploie pas le POS e
 | Site public | GitHub Pages existant | Présentation et téléchargements, sans secret |
 | API licences | Cloudflare Worker `omnikes-license-api` | Activation, heartbeat, signature des licences |
 | Base centrale | Projet Supabase dédié | Organisations, abonnements, installations, codes et audit |
-| Portail opérateur | Servi par le Worker à `/operator/` | Provisionnement et gestion des licences, protégé par Cloudflare Access |
+| Portail opérateur | Servi par le Worker à `/operator/` | Supabase Auth, allowlist d'e-mail et MFA TOTP obligatoire |
 | POS client | Windows, PostgreSQL local | Données commerciales locales, indépendantes du service central |
 
 **Le domaine personnalisé n'est pas un prérequis technique.** Le Worker et le client utilisent deux notions distinctes :
@@ -29,10 +29,10 @@ L'issuer est ici un identifiant logique stable, pas l'adresse à laquelle le cli
 
 ## 2. Pré-requis à obtenir avant toute commande de déploiement
 
-- Accès à un compte Cloudflare avec Workers et Zero Trust/Access activés. **Aucun achat de domaine n'est requis pour la phase temporaire** ; le sous-domaine `workers.dev` du compte suffit.
+- Accès à un compte Cloudflare avec Workers activés. **Aucun forfait Zero Trust ni achat de domaine n'est requis** ; le sous-domaine `workers.dev` du compte suffit.
 - Pour la phase finale uniquement : accès DNS au domaine choisi (par exemple `omnikes.com`).
 - Accès à un projet Supabase dédié, créé uniquement pour les licences OmniKès.
-- Une adresse e-mail professionnelle pour le compte opérateur, à provisionner dans le fournisseur d'identité Cloudflare.
+- Une adresse e-mail approuvée pour le compte opérateur, à créer dans Supabase Auth et à inscrire dans l'allowlist du Worker.
 - Un poste sécurisé avec OpenSSL, Node.js 22 ou plus récent, npm et Wrangler 4.
 - Un emplacement chiffré hors dépôt pour conserver une copie de récupération de la clé privée Ed25519.
 - Une adresse de site publique exacte à autoriser dans `ALLOWED_ORIGIN` (actuellement le fichier Wrangler contient `https://mc-pentester.github.io`).
@@ -62,6 +62,16 @@ L'issuer est ici un identifiant logique stable, pas l'adresse à laquelle le cli
 
 Ne jamais copier des données POS réelles dans ce projet.
 
+### 3.1 Provisionner le compte opérateur
+
+1. Dans Supabase Dashboard, ouvrir **Authentication → Settings** et désactiver **Allow new users to sign up**. Le portail ne doit pas proposer d'inscription publique.
+2. Ouvrir **Authentication → Users → Add user → Create new user**.
+3. Créer le compte avec l'adresse e-mail opérateur approuvée. L'adresse doit être confirmée (auto-confirmation au moment de la création ou confirmation par e-mail).
+4. Définir un mot de passe unique et robuste, conservé dans un gestionnaire de mots de passe. Ne jamais le placer dans GitHub, dans un ticket ou dans le Worker.
+5. Dans le secret Cloudflare Worker PLATFORM_OPERATOR_EMAILS, inscrire exactement cette adresse. L'allowlist est le contrôle d'autorisation supplémentaire ; créer un compte Supabase seul ne donne aucun droit opérateur.
+6. Au premier accès à /operator/, utiliser ce compte et suivre l'enrôlement TOTP avec une application d'authentification. Le portail ne donne accès aux données qu'après vérification réussie du second facteur (AAL2).
+7. Conserver les codes de récupération de l'application d'authentification hors du poste principal. Si l'appareil TOTP est perdu, utiliser la procédure de récupération du compte Supabase, puis révoquer les sessions concernées.
+
 ## 4. Générer la paire de clés Ed25519 de production
 
 Effectuer cette opération sur un poste sécurisé, jamais dans un runner CI ou un terminal partagé. Créer un dossier temporaire protégé par les permissions du compte système.
@@ -86,19 +96,17 @@ openssl pkey -in license-ed25519-private.pem -pubout -outform DER | base64
 1. Dans Cloudflare, ouvrir **Workers & Pages** et vérifier/choisir le sous-domaine `workers.dev` du compte. Cloudflare attribue au Worker l'adresse `https://<nom-du-worker>.<sous-domaine-du-compte>.workers.dev`.
 2. Le dépôt fournit `deploy/license-platform/worker/wrangler.temporary.toml`, qui active `workers_dev = true` pour ce déploiement temporaire. Le fichier de production `wrangler.toml` reste en `workers_dev = false`.
 3. Déployer le Worker avec ce fichier temporaire (voir section 6), puis relever l'URL exacte affichée par Wrangler ou le tableau de bord. Ne pas deviner le sous-domaine du compte.
-4. Créer une application Cloudflare Access de type **Self-hosted** qui protège uniquement le chemin `/operator` et `/operator/*` de ce hostname `workers.dev`. Les routes machine `/v1/activations` et `/v1/installations/*/heartbeat` doivent rester accessibles sans connexion interactive ; vérifier explicitement qu'elles ne sont pas couvertes par une règle Access plus large.
-5. Configurer une politique Access exigeant MFA et n'autorisant que l'adresse opérateur approuvée. L'issuer de l'équipe doit être l'URL HTTPS `https://<equipe>.cloudflareaccess.com`. Copier l'audience exacte de cette application.
-6. Dans **Workers & Pages → omnikes-license-api → Settings / Domains & Routes** (ou l'onglet Access selon l'interface), vérifier que l'accès opérateur est bien protégé sur le hostname `workers.dev`. Cloudflare documente la protection d'un hostname `workers.dev` et des chemins par Access.
-7. Ne jamais activer une règle Access qui bloque les routes machine, et ne jamais laisser `/operator` accessible sans Access. Le Worker vérifie en plus la signature RS256, issuer, audience, claims temporels et l'e-mail autorisé ; l'échec d'authentification doit rester refusé.
-
-Cette URL temporaire convient au développement et à la préproduction. Cloudflare indique que `workers.dev` est destiné aux projets personnels/de loisir et recommande un domaine personnalisé ou une route Worker pour les services critiques : ne pas en faire l'adresse commerciale permanente.
+4. Aucune application Cloudflare Access n'est nécessaire pour le portail opérateur. Les routes machine d'activation et de heartbeat restent publiques et protégées par les codes d'activation, secrets d'installation et limites de débit.
+5. Le portail /operator/ présente une page de connexion Supabase Auth. Toutes les API opérateur vérifient le jeton via /auth/v1/user, imposent l'adresse confirmée dans PLATFORM_OPERATOR_EMAILS et exigent aal2 (MFA TOTP).
+6. La route de connexion est limitée à 10 tentatives par adresse IP et par minute. Le portail garde les jetons en mémoire uniquement et ne les écrit pas dans localStorage.
+7. Vérifier que /operator/ affiche uniquement l'écran de connexion sans session et que toutes les API de gestion refusent une session absente, non autorisée ou AAL1.
 
 ### 5.2 Passage ultérieur au domaine officiel
 
 1. Quand le domaine sera acquis et ajouté à Cloudflare, rattacher `licenses.omnikes.com` au **même Worker** comme Custom Domain.
 2. Vérifier le certificat TLS et le routage HTTPS avant de changer les clients.
 3. Conserver strictement `iss = https://licenses.omnikes.com`, la clé privée Worker et la clé publique embarquée dans les clients. Ne pas régénérer la paire pendant cette migration.
-4. Ajouter/protéger les chemins opérateur du domaine officiel par Cloudflare Access (MFA + allowlist). Vérifier que les routes machine restent publiques.
+4. Vérifier le flux Supabase Auth + MFA TOTP sur le domaine officiel ; aucune configuration Cloudflare Access n'est requise.
 5. Mettre à jour `OMNIKES_LICENSE_API_URL` pour les nouvelles installations et versions clientes. Garder temporairement l'ancienne URL `workers.dev` active pour les installations déjà déployées ; ne la désactiver qu'après migration vérifiée de tous les clients concernés.
 
 Le changement d'URL de transport n'invalide pas les jetons déjà émis puisque leur issuer, leur audience et leur clé de signature restent inchangés.
@@ -111,6 +119,7 @@ Depuis `deploy/license-platform/worker` :
 npm install
 npm run typecheck
 npm run test:entitlements
+npm run test:operator-api
 npx wrangler login
 ```
 
@@ -121,15 +130,14 @@ Pour le déploiement temporaire, enregistrer les secrets sur le Worker avec le f
 ```sh
 npx wrangler secret put SUPABASE_URL --config wrangler.temporary.toml
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config wrangler.temporary.toml
+npx wrangler secret put SUPABASE_PUBLISHABLE_KEY --config wrangler.temporary.toml
 npx wrangler secret put PLATFORM_OPERATOR_EMAILS --config wrangler.temporary.toml
-npx wrangler secret put CF_ACCESS_TEAM_DOMAIN --config wrangler.temporary.toml
-npx wrangler secret put CF_ACCESS_AUD --config wrangler.temporary.toml
 npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8 --config wrangler.temporary.toml
 ```
 
 Vérifier chaque secret dans le tableau de bord Cloudflare sans afficher ni copier sa valeur. Ne pas mettre ces valeurs dans `[vars]`, `.dev.vars` versionné, GitHub Variables ou l'installateur.
 
-Déployer la phase temporaire seulement après validation de la base, du hostname `workers.dev`, de la politique Access et des bindings :
+Déployer la phase temporaire seulement après validation de la base, du hostname `workers.dev`, de la configuration Supabase Auth et des bindings :
 
 ```sh
 npx wrangler deploy --config wrangler.temporary.toml
@@ -137,13 +145,13 @@ npx wrangler deploy --config wrangler.temporary.toml
 
 L'URL exacte est affichée par Wrangler. Elle suit normalement le format `https://omnikes-license-api.<sous-domaine-du-compte>.workers.dev`. Remplacer les exemples de ce guide par la valeur réellement affichée ; ne pas inventer le sous-domaine du compte.
 
-Pour la phase officielle, après rattachement de `licenses.omnikes.com`, utiliser le fichier `wrangler.toml` (qui conserve `workers_dev = false`) et `npm run deploy`. Ne pas lancer cette commande de production avant la configuration du Custom Domain et d'Access.
+Pour la phase officielle, après rattachement de `licenses.omnikes.com`, utiliser le fichier `wrangler.toml` (qui conserve `workers_dev = false`) et `npm run deploy`. Ne pas lancer cette commande de production avant la configuration du Custom Domain.
 
 Puis contrôler :
 
 - `GET <URL_API_ACTIVE>/health` renvoie HTTP 200 (utiliser l'URL `workers.dev` temporaire ou le domaine officiel selon la phase). Ce endpoint confirme uniquement la liveness du Worker, pas la connexion Supabase.
-- Une requête opérateur sans Access JWT est refusée.
-- Un e-mail non autorisé est refusé même avec une session Access valide.
+- Une requête opérateur sans session Supabase Auth valide est refusée.
+- Un e-mail non autorisé est refusé même avec un jeton AAL2 valide.
 - Le portail opérateur est accessible uniquement après MFA et vérification de l'e-mail.
 - Une activation sans rate-limit binding opérationnel échoue fermée ; un excès de requêtes renvoie HTTP 429.
 
@@ -169,7 +177,7 @@ Utiliser une organisation de test et des machines de test, jamais une organisati
 | Test | Résultat attendu |
 |---|---|
 | Santé Worker | HTTP 200 ; ne prouve pas Supabase |
-| Portail sans Access / sans MFA | Refus |
+| Portail sans session / sans MFA TOTP | Refus |
 | E-mail absent de l'allowlist | Refus |
 | Création organisation via portail | Organisation et événement d'audit créés |
 | Émission d'un code | Code affiché une seule fois ; seul son hash est stocké |
@@ -195,7 +203,7 @@ Toute défaillance de sécurité, de signature, de séparation des données ou d
 - Surveiller les erreurs Worker 5xx, erreurs Supabase, refus 401/403, rate limits 429/503, échecs de heartbeat et événements de révocation.
 - Définir un responsable d'astreinte, un canal d'alerte et un délai de réponse.
 - Exporter régulièrement les données centrales et tester périodiquement la restauration.
-- Documenter la rotation des secrets Supabase, Cloudflare Access et Ed25519. La rotation de la clé de signature nécessite une stratégie de compatibilité des clés publiques et une mise à jour des installateurs ; ne pas remplacer la clé à chaud sans cette stratégie.
+- Documenter la rotation des secrets Supabase, Supabase Auth et Ed25519. La rotation de la clé de signature nécessite une stratégie de compatibilité des clés publiques et une mise à jour des installateurs ; ne pas remplacer la clé à chaud sans cette stratégie.
 - En cas de panne API, arrêter les nouvelles activations si nécessaire, mais ne jamais désactiver le POS local ni effacer ses données.
 - En cas de compromission de la clé privée, suspendre l'émission de licences, révoquer/renouveler les installations concernées et préparer un installateur contenant la nouvelle clé publique.
 - Conserver la version Worker déployée, le commit Git correspondant et les résultats de recette dans le journal de changement.
@@ -207,8 +215,8 @@ Le lancement n'est autorisé que lorsque les points suivants sont tous vrais :
 - [ ] Projet Supabase dédié, migrations vérifiées, sauvegarde et restauration testées.
 - [ ] Worker temporaire déployé sur `workers.dev` et URL exacte vérifiée (préproduction seulement).
 - [ ] Worker déplacé ensuite sur le domaine HTTPS officiel avant lancement commercial durable.
-- [ ] Secrets vérifiés et clé privée absente du dépôt et des builds.
-- [ ] Cloudflare Access avec MFA, compte opérateur réel et allowlist minimale.
+- [ ] Secrets Supabase/Worker vérifiés, compte opérateur confirmé, MFA TOTP activée et clé privée absente du dépôt et des builds.
+- [ ] Supabase Auth avec compte opérateur confirmé, MFA TOTP obligatoire et allowlist minimale.
 - [ ] Rate limits et alertes opérationnels.
 - [ ] Installateur Windows de préproduction vérifié avec la clé publique correspondante.
 - [ ] Recette complète de la section 8 réussie.
@@ -219,4 +227,3 @@ Le lancement n'est autorisé que lorsque les points suivants sont tous vrais :
 ## Références Cloudflare
 
 - [Workers.dev — sous-domaines et utilisation recommandée](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
-- [Protéger un Worker ou un hostname avec Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
