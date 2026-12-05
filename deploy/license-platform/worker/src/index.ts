@@ -189,6 +189,9 @@ function knownError(message: string): string | null {
     "INVALID_ACTIVATION_REQUEST", "INVALID_ORGANIZATION_REQUEST", "INVALID_SUBSCRIPTION_REQUEST",
     "INVALID_SUBSCRIPTION_STATUS_REQUEST", "INVALID_SUBSCRIPTION_STATUS_PLAN_PAIR",
     "INVALID_INSTALLATION_QUERY", "INVALID_INSTALLATION_REQUEST", "OPERATOR_ID_REQUIRED",
+    "INVALID_PAYMENT_REQUEST", "INVALID_PROVIDER_PAYMENT", "PAYMENT_NOT_FOUND",
+    "PAYMENT_PROVIDER_MISMATCH", "PAYMENT_NOT_SETTLEABLE", "PAYMENT_ALREADY_INITIALIZED",
+    "INVALID_VERIFIED_PAYMENT",
   ];
   return codes.find((code) => message.includes(code)) ?? null;
 }
@@ -329,9 +332,9 @@ export default {
           (isCard ? '<script nonce="' + nonce + '" src="https://api.tranzak.co/js/tranzak-card.js"></script>' : "") +
           "<script nonce=\"" + nonce + "\">" + cardScript +
           "async function refresh(){try{const r=await fetch(location.pathname+'/status',{cache:'no-store'});" +
-          "const d=await r.json();if(d.status==='SUCCEEDED'){document.getElementById('status').textContent='Paiement confirmé. Votre abonnement est activé.';location.reload();}" +
-          "else if(d.status==='FAILED'){document.getElementById('status').textContent='Paiement échoué. Contactez l’opérateur.';}}catch(e){}}" +
-          "setInterval(refresh,4000);</script></body></html>";
+          "const d=await r.json();if(d.status==='SUCCEEDED'){document.getElementById('status').textContent='Paiement confirmé. Votre abonnement est activé.';const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}" +
+          "else if(d.status==='FAILED'){document.getElementById('status').textContent='Paiement échoué. Contactez l’opérateur.';const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}}catch(e){}}" +
+          "const timer=setInterval(refresh,4000);refresh();</script></body></html>";
         return new Response(html, { status: 200, headers: {
           "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
           "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff",
@@ -627,7 +630,7 @@ export default {
             p_customer_email: customerEmail || null,
           },
         );
-        let providerPayment;
+        let providerPayment: Awaited<ReturnType<typeof createTranzakPayment>>;
         try {
           providerPayment = await createTranzakPayment(env.TRANZAK_API_KEY, {
             amount: Number(intent.amount),
@@ -641,6 +644,11 @@ export default {
         } catch (error) {
           await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
           throw error;
+        }
+        if ((paymentMethod === "card" && (!providerPayment.client_secret || !providerPayment.publishable_key)) ||
+            (paymentMethod !== "card" && !providerPayment.payment_url)) {
+          await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
+          return json({ error: "PAYMENT_PROVIDER_INVALID_RESPONSE" }, 502, allowedOrigin);
         }
         const mappedStatus = providerPayment.status === "processing" ? "PROCESSING" : "PENDING";
         await supabaseRpc(env, "license_payment_attach_provider", {
