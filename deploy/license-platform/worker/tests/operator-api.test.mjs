@@ -291,3 +291,13 @@ test("configured public site origin remains allowed", async () => {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "https://mc-pentester.github.io");
 });
+
+
+test("Worker origin is not implicitly trusted on public API routes", async () => {
+  const restrictedEnv = { ...env, ALLOWED_ORIGIN: "https://mc-pentester.github.io" };
+  const response = await worker.fetch(new Request("https://omnikes-license-api.omnikes.workers.dev/health", {
+    headers: { origin: "https://omnikes-license-api.omnikes.workers.dev" },
+  }), restrictedEnv);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "ORIGIN_NOT_ALLOWED" });
+});
