@@ -56,6 +56,16 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function logSupabaseAuthFailure(stage: string, status: number, payload: unknown): void {
+  const candidate = isObject(payload)
+    ? (typeof payload.code === "string" ? payload.code
+      : typeof payload.error === "string" ? payload.error : "")
+    : "";
+  const code = /^[a-z0-9_.-]{1,80}$/i.test(candidate) ? candidate : "unknown";
+  // Never log access tokens, refresh tokens, passwords, TOTP codes, or raw upstream messages.
+  console.error("[operator-auth] Supabase request failed", { stage, status, code });
+}
+
 async function readObject(request: Request): Promise<JsonObject | null> {
   const value: unknown = await request.json().catch(() => null);
   return isObject(value) ? value : null;
@@ -456,6 +466,7 @@ export default {
         );
         const factorData: unknown = await factorResponse.json().catch(() => null);
         if (!factorResponse.ok || !Array.isArray(factorData)) {
+          logSupabaseAuthFailure("list_mfa_factors", factorResponse.status, factorData);
           return json({ error: "OPERATOR_MFA_FACTORS_UNAVAILABLE" }, 503, allowedOrigin);
         }
         const totpFactors = factorData.filter((factor): factor is JsonObject =>
@@ -508,6 +519,7 @@ export default {
         }, accessToken);
         const challenge: unknown = await response.json().catch(() => null);
         if (!response.ok || !isObject(challenge) || typeof challenge.id !== "string") {
+          logSupabaseAuthFailure("create_mfa_challenge", response.status, challenge);
           return json({ error: "OPERATOR_MFA_CHALLENGE_FAILED" }, 400, allowedOrigin);
         }
         return json({ challengeId: challenge.id }, 200, allowedOrigin);
@@ -529,9 +541,15 @@ export default {
         }, accessToken);
         const session: unknown = await response.json().catch(() => null);
         const payload = readSession(session);
-        if (!response.ok || !payload) return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        if (!response.ok || !payload) {
+          logSupabaseAuthFailure("verify_mfa_factor", response.status, session);
+          return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        }
         const verified = await verifyOperator(env, String(payload.accessToken), true);
-        if (!verified) return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        if (!verified) {
+          console.error("[operator-auth] MFA verification returned a session that failed operator/AAL2 validation");
+          return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        }
         return json({ session: payload, email: verified.email, aal: "aal2" }, 200, allowedOrigin);
       }
 
