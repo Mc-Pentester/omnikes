@@ -96,7 +96,7 @@ openssl pkey -in license-ed25519-private.pem -pubout -outform DER | base64
 1. Quand le domaine sera acquis et ajouté à Cloudflare, rattacher `licenses.omnikes.com` au **même Worker** comme Custom Domain.
 2. Vérifier le certificat TLS et le routage HTTPS avant de changer les clients.
 3. Conserver strictement `iss = https://licenses.omnikes.com`, la clé privée Worker et la clé publique embarquée dans les clients. Ne pas régénérer la paire pendant cette migration.
-4. Ajouter/protéger les chemins opérateur du domaine officiel par Cloudflare Access (MFA + allowlist). Vérifier que les routes machine restent publiques.
+4. Vérifier le flux Supabase Auth + MFA TOTP sur le domaine officiel ; aucune configuration Cloudflare Access n'est requise.
 5. Mettre à jour `OMNIKES_LICENSE_API_URL` pour les nouvelles installations et versions clientes. Garder temporairement l'ancienne URL `workers.dev` active pour les installations déjà déployées ; ne la désactiver qu'après migration vérifiée de tous les clients concernés.
 
 Le changement d'URL de transport n'invalide pas les jetons déjà émis puisque leur issuer, leur audience et leur clé de signature restent inchangés.
@@ -138,7 +138,7 @@ Pour la phase officielle, après rattachement de `licenses.omnikes.com`, utilise
 Puis contrôler :
 
 - `GET <URL_API_ACTIVE>/health` renvoie HTTP 200 (utiliser l'URL `workers.dev` temporaire ou le domaine officiel selon la phase). Ce endpoint confirme uniquement la liveness du Worker, pas la connexion Supabase.
-- Une requête opérateur sans Access JWT est refusée.
+- Une requête opérateur sans session Supabase Auth valide est refusée.
 - Un e-mail non autorisé est refusé même avec une session Access valide.
 - Le portail opérateur est accessible uniquement après MFA et vérification de l'e-mail.
 - Une activation sans rate-limit binding opérationnel échoue fermée ; un excès de requêtes renvoie HTTP 429.
@@ -165,7 +165,7 @@ Utiliser une organisation de test et des machines de test, jamais une organisati
 | Test | Résultat attendu |
 |---|---|
 | Santé Worker | HTTP 200 ; ne prouve pas Supabase |
-| Portail sans Access / sans MFA | Refus |
+| Portail sans session / sans MFA TOTP | Refus |
 | E-mail absent de l'allowlist | Refus |
 | Création organisation via portail | Organisation et événement d'audit créés |
 | Émission d'un code | Code affiché une seule fois ; seul son hash est stocké |
@@ -191,7 +191,7 @@ Toute défaillance de sécurité, de signature, de séparation des données ou d
 - Surveiller les erreurs Worker 5xx, erreurs Supabase, refus 401/403, rate limits 429/503, échecs de heartbeat et événements de révocation.
 - Définir un responsable d'astreinte, un canal d'alerte et un délai de réponse.
 - Exporter régulièrement les données centrales et tester périodiquement la restauration.
-- Documenter la rotation des secrets Supabase, Cloudflare Access et Ed25519. La rotation de la clé de signature nécessite une stratégie de compatibilité des clés publiques et une mise à jour des installateurs ; ne pas remplacer la clé à chaud sans cette stratégie.
+- Documenter la rotation des secrets Supabase, Supabase Auth et Ed25519. La rotation de la clé de signature nécessite une stratégie de compatibilité des clés publiques et une mise à jour des installateurs ; ne pas remplacer la clé à chaud sans cette stratégie.
 - En cas de panne API, arrêter les nouvelles activations si nécessaire, mais ne jamais désactiver le POS local ni effacer ses données.
 - En cas de compromission de la clé privée, suspendre l'émission de licences, révoquer/renouveler les installations concernées et préparer un installateur contenant la nouvelle clé publique.
 - Conserver la version Worker déployée, le commit Git correspondant et les résultats de recette dans le journal de changement.
