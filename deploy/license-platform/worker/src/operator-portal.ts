@@ -51,7 +51,7 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
     <h2>Connexion opérateur</h2>
     <p>Accès réservé à l'adresse autorisée. Une vérification par application d'authentification (TOTP) est obligatoire.</p>
     <form id="login-form" style="max-width:420px;margin-top:14px">
-      <label>Adresse e-mail<input id="login-email" type="email" autocomplete="username" required value="mscheilafr@gmail.com"></label>
+      <label>Adresse e-mail<input id="login-email" type="email" autocomplete="username" required ></label>
       <label style="margin-top:10px">Mot de passe<input id="login-password" type="password" autocomplete="current-password" required></label>
       <div class="form-actions"><button type="submit">Se connecter</button></div>
     </form>
