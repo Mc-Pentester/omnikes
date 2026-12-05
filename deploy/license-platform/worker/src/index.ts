@@ -330,7 +330,12 @@ export default {
         if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 401, allowedOrigin);
         const response = await authRequest(env, "factors", {
           method: "POST",
-          body: JSON.stringify({ factor_type: "totp", friendly_name: "OmniKes operator" }),
+          body: JSON.stringify({
+            factor_type: "totp",
+            // Supabase requires friendly names to be unique per user. A previous
+            // interrupted enrollment may leave an unverified factor behind.
+            friendly_name: "OmniKes operator " + crypto.randomUUID().slice(0, 8),
+          }),
         }, accessToken);
         const factor: unknown = await response.json().catch(() => null);
         if (!response.ok || !isObject(factor) || typeof factor.id !== "string" ||
