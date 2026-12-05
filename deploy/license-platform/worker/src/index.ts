@@ -311,10 +311,12 @@ export default {
           paymentBody = '<a class="pay" href="' + safe(checkoutUrl) + '" rel="noopener noreferrer">Continuer vers ' +
             safe(method === "moncash" ? "MonCash" : "NatCash") + '</a><p>La confirmation sera vérifiée côté serveur.</p>';
         }
+        const clientSecretLiteral = JSON.stringify(clientSecret).replace(/</g, "\\u003c");
+        const publishableKeyLiteral = JSON.stringify(publishableKey).replace(/</g, "\\u003c");
         const cardScript = isCard
-          ? "const card = TranzakCard.mount({containerId:'tranzak-card-element',clientSecret:'" +
-            safe(clientSecret) + "',publishableKey:'" + safe(publishableKey) +
-            "'});document.getElementById('pay-btn').addEventListener('click',()=>{" +
+          ? "const card = TranzakCard.mount({containerId:'tranzak-card-element',clientSecret:" +
+            clientSecretLiteral + ",publishableKey:" + publishableKeyLiteral +
+            "});document.getElementById('pay-btn').addEventListener('click',()=>{" +
             "document.getElementById('pay-btn').disabled=true;" +
             "TranzakCard.confirm({onSuccess:()=>{document.getElementById('payment-message').textContent='Paiement transmis. Attendez la confirmation du serveur.';}," +
             "onError:(e)=>{document.getElementById('payment-message').textContent=e&&e.message?e.message:'Paiement refusé.';document.getElementById('pay-btn').disabled=false;}});});"
