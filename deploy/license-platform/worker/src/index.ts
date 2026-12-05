@@ -401,6 +401,7 @@ export default {
           "default-src 'none'",
           `script-src 'nonce-${nonce}'`,
           "style-src 'unsafe-inline'",
+          "img-src data:",
           "connect-src 'self'",
           "form-action 'self'",
           "base-uri 'none'",
