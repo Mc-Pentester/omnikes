@@ -215,4 +215,3 @@ Le lancement n'est autorisé que lorsque les points suivants sont tous vrais :
 ## Références Cloudflare
 
 - [Workers.dev — sous-domaines et utilisation recommandée](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
-- [Protéger un Worker ou un hostname avec Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
