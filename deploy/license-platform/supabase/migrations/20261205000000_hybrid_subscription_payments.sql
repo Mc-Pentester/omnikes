@@ -310,3 +310,25 @@ grant execute on function public.license_payment_attach_provider(text,text,text,
 grant execute on function public.license_payment_get_checkout(text) to service_role;
 grant execute on function public.license_payment_apply_verified(text,text,text,numeric,text,jsonb) to service_role;
 grant execute on function public.license_expire_due_subscriptions() to service_role;
+
+
+create or replace function public.license_payment_mark_creation_unknown(p_reference text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare v_payment public.license_payments%rowtype;
+begin
+  select * into v_payment from public.license_payments
+   where reference = p_reference for update;
+  if not found then raise exception 'PAYMENT_NOT_FOUND' using errcode = 'P0001'; end if;
+  if v_payment.status = 'CREATING' then
+    update public.license_payments set status = 'CREATION_UNKNOWN', updated_at = now()
+     where id = v_payment.id returning * into v_payment;
+  end if;
+  return jsonb_build_object('reference', v_payment.reference, 'status', v_payment.status);
+end;
+$$;
+
+revoke all on function public.license_payment_mark_creation_unknown(text) from public, anon, authenticated;
+grant execute on function public.license_payment_mark_creation_unknown(text) to service_role;
