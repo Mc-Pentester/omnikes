@@ -194,3 +194,65 @@ test("operator login page is public but does not expose the administration works
     assert.doesNotMatch(html, /Cloudflare Access/);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("TOTP verification upgrades the session before the portal is granted", async () => {
+  const originalFetch = globalThis.fetch;
+  const upgradedToken = token({ aal: "aal2" });
+  let verifyBody = null;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith("/auth/v1/user")) return userResponse();
+    if (url.endsWith("/auth/v1/factors/11111111-1111-4111-8111-111111111111/verify")) {
+      verifyBody = JSON.parse(String(init.body ?? "{}"));
+      return new Response(JSON.stringify({
+        access_token: upgradedToken, refresh_token: "rotated-refresh-token",
+        token_type: "bearer", expires_in: 3600,
+      }), { status: 200 });
+    }
+    throw new Error("Unexpected upstream request: " + url);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/mfa/verify", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        accessToken: token({ aal: "aal1" }),
+        factorId: "11111111-1111-4111-8111-111111111111",
+        challengeId: "22222222-2222-4222-8222-222222222222",
+        code: "123456",
+      }),
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.aal, "aal2");
+    assert.equal(result.session.accessToken, upgradedToken);
+    assert.deepEqual(verifyBody, { challenge_id: "22222222-2222-4222-8222-222222222222", code: "123456" });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("TOTP enrollment is limited to an authenticated allowlisted Supabase user", async () => {
+  const originalFetch = globalThis.fetch;
+  let enrollmentBody = null;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith("/auth/v1/user")) return userResponse();
+    if (url.endsWith("/auth/v1/factors")) {
+      enrollmentBody = JSON.parse(String(init.body ?? "{}"));
+      return new Response(JSON.stringify({
+        id: "11111111-1111-4111-8111-111111111111",
+        totp: { qr_code: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=", secret: "TEST-SECRET" },
+      }), { status: 201 });
+    }
+    throw new Error("Unexpected upstream request: " + url);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/mfa/enroll", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ accessToken: token({ aal: "aal1" }) }),
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 201);
+    assert.equal(result.factorId, "11111111-1111-4111-8111-111111111111");
+    assert.deepEqual(enrollmentBody, { factor_type: "totp", friendly_name: "OmniKes operator" });
+  } finally { globalThis.fetch = originalFetch; }
+});
