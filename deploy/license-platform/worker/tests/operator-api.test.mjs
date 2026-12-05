@@ -139,8 +139,11 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
       }), { status: 200 });
     }
     if (url.endsWith("/auth/v1/user")) return userResponse();
-    if (url.endsWith("/auth/v1/factors")) {
-      return new Response(JSON.stringify({ totp: [{ id: "11111111-1111-4111-8111-111111111111", status: "verified" }] }), { status: 200 });
+    if (url.includes("/rest/v1/auth/factors?select=")) {
+      return new Response(JSON.stringify([{
+        id: "11111111-1111-4111-8111-111111111111",
+        factor_type: "totp", status: "verified", friendly_name: "OmniKes operator",
+      }]), { status: 200 });
     }
     throw new Error("Unexpected upstream request: " + url);
   };
