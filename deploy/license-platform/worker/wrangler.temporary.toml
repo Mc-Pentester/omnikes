@@ -45,3 +45,7 @@ namespace_id = "194004"
 [ratelimits.simple]
 limit = 30
 period = 60
+
+# Keep the preproduction/temporary Worker aligned with subscription lifecycle automation.
+[triggers]
+crons = ["*/15 * * * *"]

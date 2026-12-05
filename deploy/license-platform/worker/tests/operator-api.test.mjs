@@ -74,7 +74,7 @@ test("operator API rejects a valid Supabase session whose user is outside the al
 test("operator API rejects AAL1 sessions even when the email is allowlisted", async () => {
   const originalFetch = globalThis.fetch;
   let rpcCalled = false;
-  globalThis.fetch = async (input) => {
+  globalThis.fetch = async (input, init = {}) => {
     if (String(input).endsWith("/auth/v1/user")) return userResponse();
     rpcCalled = true;
     return new Response("{}", { status: 200 });
@@ -131,7 +131,7 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
   const originalFetch = globalThis.fetch;
   const accessToken = token({ aal: "aal1" });
   const refreshToken = "refresh-token-for-test";
-  globalThis.fetch = async (input) => {
+  globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     if (url.includes("/auth/v1/token?grant_type=password")) {
       return new Response(JSON.stringify({
@@ -139,8 +139,15 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
       }), { status: 200 });
     }
     if (url.endsWith("/auth/v1/user")) return userResponse();
-    if (url.endsWith("/auth/v1/factors")) {
-      return new Response(JSON.stringify({ totp: [{ id: "11111111-1111-4111-8111-111111111111", status: "verified" }] }), { status: 200 });
+    if (url.includes("/rest/v1/auth/factors?select=")) {
+      assert.equal(init?.method ?? "GET", "GET");
+      assert.equal(new Headers(init?.headers).get("apikey"), env.SUPABASE_PUBLISHABLE_KEY);
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer " + accessToken);
+      return new Response(JSON.stringify([
+        { id: "11111111-1111-4111-8111-111111111111", factor_type: "totp", status: "verified", friendly_name: "OmniKes operator" },
+        { id: "33333333-3333-4333-8333-333333333333", factor_type: "totp", status: "unverified", friendly_name: "Pending device" },
+        { id: "44444444-4444-4444-8444-444444444444", factor_type: "phone", status: "verified", friendly_name: "Phone" },
+      ]), { status: 200 });
     }
     throw new Error("Unexpected upstream request: " + url);
   };
@@ -155,6 +162,34 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
     assert.equal(result.email, "operator@example.test");
     assert.equal(result.session.accessToken, accessToken);
     assert.equal(result.factors.length, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("TOTP challenge uses the authenticated factor and returns a challenge id", async () => {
+  const originalFetch = globalThis.fetch;
+  const accessToken = token({ aal: "aal1" });
+  let challengeUrl = "";
+  let challengeBody = "";
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith("/auth/v1/user")) return userResponse();
+    if (url.endsWith("/auth/v1/factors/11111111-1111-4111-8111-111111111111/challenge")) {
+      challengeUrl = url;
+      challengeBody = String(init.body ?? "");
+      assert.equal(new Headers(init.headers).get("authorization"), "Bearer " + accessToken);
+      return new Response(JSON.stringify({ id: "22222222-2222-4222-8222-222222222222" }), { status: 200 });
+    }
+    throw new Error("Unexpected upstream request: " + url);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/mfa/challenge", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ accessToken, factorId: "11111111-1111-4111-8111-111111111111" }),
+    }), env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { challengeId: "22222222-2222-4222-8222-222222222222" });
+    assert.match(challengeUrl, /\/challenge$/);
+    assert.equal(challengeBody, "{}");
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -177,6 +212,18 @@ test("refresh refuses to turn an AAL1 session into an operator session", async (
     }), env);
     assert.equal(response.status, 401);
     assert.deepEqual(await response.json(), { error: "OPERATOR_MFA_REQUIRED_OR_ACCESS_DENIED" });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("operator login page does not disclose a prefilled operator email", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("Login page must not contact Supabase."); };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/"), env);
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.doesNotMatch(html, /value=["']mscheilafr@gmail\.com["']/i);
+    assert.match(html, /id="login-email" type="email"/);
   } finally { globalThis.fetch = originalFetch; }
 });
 

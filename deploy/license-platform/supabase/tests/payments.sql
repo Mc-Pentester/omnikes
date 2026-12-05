@@ -1,0 +1,104 @@
+-- Regression tests for multi-market subscription payments.
+-- Run only against the isolated CI licensing database after all migrations.
+
+do $$
+declare
+  v_org uuid;
+  v_payment jsonb;
+  v_attached jsonb;
+  v_settled jsonb;
+  v_reference text := 'OKS-ci-payment-' || replace(gen_random_uuid()::text, '-', '');
+  v_failed_reference text := 'OKS-ci-failed-' || replace(gen_random_uuid()::text, '-', '');
+  v_payment_id uuid;
+  v_subscription_id uuid;
+  v_active_count integer;
+  v_status text;
+begin
+  insert into public.license_organizations (organization_key, display_name)
+  values ('ci-payment-' || replace(gen_random_uuid()::text, '-', ''), 'CI payment test')
+  returning id into v_org;
+
+  v_payment := public.license_operator_create_payment_intent(
+    'ci-operator@example.test', v_org, v_reference, 'OMNIKES_249',
+    'ANNUAL', 'card', 'CI Customer', 'ci-customer@example.test'
+  );
+  if (v_payment->>'amount')::numeric <> 249.00 then
+    raise exception 'Expected annual Professional price 249 USD';
+  end if;
+
+  select id into v_payment_id from public.license_payments where reference = v_reference;
+  if (select count(*) from public.license_subscriptions where organization_id = v_org) <> 0 then
+    raise exception 'A pending payment must not activate a subscription';
+  end if;
+
+  v_attached := public.license_payment_attach_provider(
+    v_reference, 'ci-tx-' || replace(gen_random_uuid()::text, '-', ''),
+    'PENDING', 249.00, 'USD', null, 'pi_test_secret', 'pk_test_public', '{}'::jsonb
+  );
+
+  v_settled := public.license_payment_apply_verified(
+    v_reference,
+    (select provider_transaction_id from public.license_payments where id = v_payment_id),
+    'completed', 249.00, 'USD', '{"event":"payment.success"}'::jsonb
+  );
+  if v_settled->>'status' <> 'SUCCEEDED' then
+    raise exception 'Verified payment did not settle';
+  end if;
+
+  select subscription_id into v_subscription_id
+    from public.license_payments where id = v_payment_id;
+  if v_subscription_id is null then raise exception 'Settled payment has no subscription'; end if;
+
+  perform public.license_payment_apply_verified(
+    v_reference,
+    (select provider_transaction_id from public.license_payments where id = v_payment_id),
+    'completed', 249.00, 'USD', '{"event":"payment.success","duplicate":true}'::jsonb
+  );
+  select count(*) into v_active_count
+    from public.license_subscriptions
+   where organization_id = v_org and status = 'ACTIVE';
+  if v_active_count <> 1 then raise exception 'Duplicate webhook created another subscription'; end if;
+
+  if not exists (
+    select 1 from public.license_subscriptions
+     where id = v_subscription_id and plan_code = 'OMNIKES_249'
+       and billing_interval = 'ANNUAL' and expires_at > now() + interval '360 days'
+  ) then
+    raise exception 'Expected annual Professional subscription was not created';
+  end if;
+
+  perform public.license_operator_create_payment_intent(
+    'ci-operator@example.test', v_org, v_failed_reference, 'OMNIKES_149',
+    'MONTHLY', 'moncash', 'CI Customer', null
+  );
+  perform public.license_payment_attach_provider(
+    v_failed_reference, 'ci-failed-tx-' || replace(gen_random_uuid()::text, '-', ''),
+    'PROCESSING', 1948.70, 'HTG', 'https://pay.example.test/ci', null, null, '{}'::jsonb
+  );
+  perform public.license_payment_apply_verified(
+    v_failed_reference,
+    (select provider_transaction_id from public.license_payments where reference = v_failed_reference),
+    'failed', 1948.70, 'HTG', '{}'::jsonb
+  );
+  if exists (select 1 from public.license_payments where reference = v_failed_reference and status <> 'FAILED') then
+    raise exception 'Failed provider payment was not marked failed';
+  end if;
+  if (select count(*) from public.license_subscriptions where organization_id = v_org) <> 1 then
+    raise exception 'Failed payment must not create a subscription';
+  end if;
+
+  insert into public.license_subscriptions (
+    organization_id, status, plan_code, billing_interval, starts_at,
+    expires_at, max_installations
+  ) values (
+    v_org, 'ACTIVE', 'OMNIKES_149', 'ANNUAL',
+    now() - interval '2 years', now() - interval '1 day', 1
+  );
+
+  perform public.license_expire_due_subscriptions();
+  select status into v_status from public.license_subscriptions
+   where organization_id = v_org and expires_at <= now()
+   order by created_at desc limit 1;
+  if v_status <> 'EXPIRED' then raise exception 'Scheduled expiry did not mark due subscription EXPIRED'; end if;
+end;
+$$;

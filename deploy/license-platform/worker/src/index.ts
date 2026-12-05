@@ -1,6 +1,7 @@
 import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements.ts";
 import { renderOperatorPortal } from "./operator-portal.ts";
 import { authRequest, getAal, readBearer, readSession, verifyOperator } from "./operator-auth.ts";
+import { createTranzakPayment, retrieveTranzakPayment, verifyTranzakSignature } from "./tranzak.ts";
 
 interface RateLimitBinding {
   limit(options: { key: string; delta?: number }): Promise<{ success: boolean }>;
@@ -18,6 +19,9 @@ export interface Env {
   HEARTBEAT_INSTALLATION_RATE_LIMITER: RateLimitBinding;
   LICENSE_ED25519_PRIVATE_KEY_PKCS8: string;
   ALLOWED_ORIGIN?: string;
+  TRANZAK_API_KEY?: string;
+  TRANZAK_WEBHOOK_SECRET?: string;
+  PUBLIC_CHECKOUT_BASE_URL?: string;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -50,6 +54,16 @@ const json = (data: unknown, status = 200, origin = "*") =>
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function logSupabaseAuthFailure(stage: string, status: number, payload: unknown): void {
+  const candidate = isObject(payload)
+    ? (typeof payload.code === "string" ? payload.code
+      : typeof payload.error === "string" ? payload.error : "")
+    : "";
+  const code = /^[a-z0-9_.-]{1,80}$/i.test(candidate) ? candidate : "unknown";
+  // Never log access tokens, refresh tokens, passwords, TOTP codes, or raw upstream messages.
+  console.error("[operator-auth] Supabase request failed", { stage, status, code });
 }
 
 async function readObject(request: Request): Promise<JsonObject | null> {
@@ -185,11 +199,18 @@ function knownError(message: string): string | null {
     "INVALID_ACTIVATION_REQUEST", "INVALID_ORGANIZATION_REQUEST", "INVALID_SUBSCRIPTION_REQUEST",
     "INVALID_SUBSCRIPTION_STATUS_REQUEST", "INVALID_SUBSCRIPTION_STATUS_PLAN_PAIR",
     "INVALID_INSTALLATION_QUERY", "INVALID_INSTALLATION_REQUEST", "OPERATOR_ID_REQUIRED",
+    "INVALID_PAYMENT_REQUEST", "INVALID_PROVIDER_PAYMENT", "PAYMENT_NOT_FOUND",
+    "PAYMENT_PROVIDER_MISMATCH", "PAYMENT_NOT_SETTLEABLE", "PAYMENT_ALREADY_INITIALIZED",
+    "INVALID_VERIFIED_PAYMENT",
   ];
   return codes.find((code) => message.includes(code)) ?? null;
 }
 
 export default {
+  async scheduled(_controller: unknown, env: Env, _ctx: unknown): Promise<void> {
+    await supabaseRpc(env, "license_expire_due_subscriptions", {});
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const origin = request.headers.get("origin") ?? "";
     const url = new URL(request.url);
@@ -197,8 +218,10 @@ export default {
     // Allow the explicitly configured public site and same-origin requests to
     // this Worker (the operator portal is hosted by the Worker itself).
     const isOperatorRoute = url.pathname === "/operator" || url.pathname.startsWith("/operator/");
-    const originAllowed = !origin || configuredOrigin === "*" ||
-      origin === configuredOrigin || (isOperatorRoute && origin === url.origin);
+    const isCheckoutRoute = url.pathname.startsWith("/checkout/");
+    const isPaymentWebhook = url.pathname === "/v1/payments/tranzak/webhook";
+    const originAllowed = isPaymentWebhook || !origin || configuredOrigin === "*" ||
+      origin === configuredOrigin || ((isOperatorRoute || isCheckoutRoute) && origin === url.origin);
     const allowedOrigin = origin
       ? (originAllowed ? origin : configuredOrigin === "*" ? "*" : configuredOrigin)
       : configuredOrigin;
@@ -214,6 +237,125 @@ export default {
       if (request.method === "GET" && url.pathname === "/health") {
         return json({ status: "ok", service: "omnikes-license-api" }, 200, allowedOrigin);
       }
+
+      if (request.method === "POST" && url.pathname === "/v1/payments/tranzak/webhook") {
+        if (!env.TRANZAK_API_KEY || !env.TRANZAK_WEBHOOK_SECRET) {
+          return json({ error: "PAYMENT_PROVIDER_NOT_CONFIGURED" }, 503, allowedOrigin);
+        }
+        const rawBody = await request.arrayBuffer();
+        const signature = request.headers.get("X-Tranzak-Signature") ?? "";
+        if (!await verifyTranzakSignature(rawBody, signature, env.TRANZAK_WEBHOOK_SECRET)) {
+          return json({ error: "INVALID_PAYMENT_SIGNATURE" }, 403, allowedOrigin);
+        }
+        let event: unknown;
+        try { event = JSON.parse(new TextDecoder().decode(rawBody)); }
+        catch { return json({ error: "INVALID_PAYMENT_EVENT" }, 400, allowedOrigin); }
+        if (!isObject(event) || !isObject(event.data) ||
+            !["payment.success", "payment.failed"].includes(String(event.event)) ||
+            typeof event.data.transaction_id !== "string") {
+          return json({ received: true }, 200, allowedOrigin);
+        }
+        const verified = await retrieveTranzakPayment(env.TRANZAK_API_KEY, event.data.transaction_id);
+        const expectedStatus = event.event === "payment.success" ? "completed" : "failed";
+        if (verified.status !== expectedStatus || typeof verified.reference !== "string") {
+          return json({ error: "PAYMENT_PROVIDER_STATUS_MISMATCH" }, 409, allowedOrigin);
+        }
+        const result = await supabaseRpc<unknown>(env, "license_payment_apply_verified", {
+          p_reference: verified.reference,
+          p_transaction_id: verified.transaction_id,
+          p_status: verified.status,
+          p_amount: Number(verified.amount),
+          p_currency: verified.currency,
+          p_provider_metadata: isObject(verified.metadata) ? verified.metadata : {},
+        });
+        return json({ received: true, result }, 200, allowedOrigin);
+      }
+
+      const checkoutStatus = url.pathname.match(/^\/checkout\/([A-Za-z0-9_-]{16,80})\/status$/);
+      if (request.method === "GET" && checkoutStatus) {
+        const result = await supabaseRpc<JsonObject>(env, "license_payment_get_checkout", {
+          p_reference: checkoutStatus[1],
+        });
+        return json({ status: result.status }, 200, allowedOrigin);
+      }
+
+      const checkoutPage = url.pathname.match(/^\/checkout\/([A-Za-z0-9_-]{16,80})\/?$/);
+      if (request.method === "GET" && checkoutPage) {
+        const payment = await supabaseRpc<JsonObject>(env, "license_payment_get_checkout", {
+          p_reference: checkoutPage[1],
+        });
+        const nonce = crypto.randomUUID().replace(/-/g, "");
+        const status = String(payment.status ?? "");
+        const method = String(payment.paymentMethod ?? "");
+        const checkoutUrl = typeof payment.checkoutUrl === "string" ? payment.checkoutUrl : "";
+        const clientSecret = typeof payment.clientSecret === "string" ? payment.clientSecret : "";
+        const publishableKey = typeof payment.publishableKey === "string" ? payment.publishableKey : "";
+        const planNames: Record<string,string> = {
+          OMNIKES_149: "Essentiel", OMNIKES_249: "Professionnel", OMNIKES_299: "Entreprise",
+        };
+        const planName = planNames[String(payment.planCode)] || "OmniKès";
+        const intervalName = payment.billingInterval === "MONTHLY" ? "Mensuel" : "Annuel";
+        const amount = String(payment.amount ?? "");
+        const currency = String(payment.currency ?? "");
+        const safe = (value: string) => value.replace(/[&<>"']/g, (c) =>
+          ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c] ?? c));
+        const isCard = !["SUCCEEDED","FAILED","CANCELLED"].includes(status) && method === "card" && Boolean(clientSecret && publishableKey);
+        const isMobileMoney = !["SUCCEEDED","FAILED","CANCELLED"].includes(status) && (method === "moncash" || method === "natcash") &&
+          checkoutUrl.startsWith("https://");
+        const csp = [
+          "default-src 'none'",
+          "script-src 'nonce-" + nonce + "' https://api.tranzak.co",
+          "style-src 'unsafe-inline'",
+          "connect-src 'self' https://api.tranzak.co",
+          "frame-src https://api.tranzak.co",
+          "form-action 'self' https://api.tranzak.co",
+          "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
+        ].join("; ");
+        let paymentBody = "<p>Ce lien de paiement n'est pas encore disponible. Contactez l'opérateur.</p>";
+        if (status === "SUCCEEDED") {
+          paymentBody = "<h2>Paiement confirmé</h2><p>Votre abonnement OmniKès est activé.</p>";
+        } else if (status === "FAILED" || status === "CANCELLED") {
+          paymentBody = "<h2>Paiement non abouti</h2><p>Contactez l'opérateur pour obtenir un nouveau lien.</p>";
+        } else if (isCard) {
+          paymentBody = '<div id="tranzak-card-element"></div><button id="pay-btn" type="button">Payer par carte</button><p id="payment-message">Vos informations de carte sont saisies directement dans le composant sécurisé du prestataire.</p>';
+        } else if (isMobileMoney) {
+          paymentBody = '<a class="pay" href="' + safe(checkoutUrl) + '" rel="noopener noreferrer">Continuer vers ' +
+            safe(method === "moncash" ? "MonCash" : "NatCash") + '</a><p>La confirmation sera vérifiée côté serveur.</p>';
+        }
+        const clientSecretLiteral = JSON.stringify(clientSecret).replace(/</g, "\\u003c");
+        const publishableKeyLiteral = JSON.stringify(publishableKey).replace(/</g, "\\u003c");
+        const cardScript = isCard
+          ? "const card = TranzakCard.mount({containerId:'tranzak-card-element',clientSecret:" +
+            clientSecretLiteral + ",publishableKey:" + publishableKeyLiteral +
+            "});document.getElementById('pay-btn').addEventListener('click',()=>{" +
+            "document.getElementById('pay-btn').disabled=true;" +
+            "TranzakCard.confirm({onSuccess:()=>{document.getElementById('payment-message').textContent='Paiement transmis. Attendez la confirmation du serveur.';}," +
+            "onError:(e)=>{document.getElementById('payment-message').textContent=e&&e.message?e.message:'Paiement refusé.';document.getElementById('pay-btn').disabled=false;}});});"
+          : "";
+        const html = "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\">" +
+          "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Paiement OmniKès</title>" +
+          "<style>body{font:16px system-ui;background:#0b1220;color:#edf3fb;margin:0;padding:24px}" +
+          ".panel{max-width:560px;margin:7vh auto;background:#121d30;border:1px solid #2b3b55;border-radius:16px;padding:28px}" +
+          "p{color:#aebed2;line-height:1.5}.amount{font-size:30px;font-weight:700;margin:16px 0}" +
+          "button,.pay{display:inline-block;background:#2768a8;color:white;border:0;border-radius:8px;padding:12px 18px;text-decoration:none;cursor:pointer;font:inherit}" +
+          "#tranzak-card-element{margin:20px 0;min-height:70px}</style></head><body><main class=\"panel\">" +
+          "<h1>OmniKès</h1><p>Règlement d'abonnement</p><h2>" + safe(planName) + " — " + safe(intervalName) +
+          "</h2><div class=\"amount\">" + safe(amount) + " " + safe(currency) + "</div>" + paymentBody +
+          "<p id=\"status\" aria-live=\"polite\"></p></main>" +
+          (isCard ? '<script nonce="' + nonce + '" src="https://api.tranzak.co/js/tranzak-card.js"></script>' : "") +
+          "<script nonce=\"" + nonce + "\">" + cardScript +
+          "async function refresh(){try{const r=await fetch(location.pathname+'/status',{cache:'no-store'});" +
+          "const d=await r.json();if(d.status==='SUCCEEDED'){document.getElementById('status').textContent='Paiement confirmé. Votre abonnement est activé.';const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}" +
+          "else if(d.status==='FAILED'){document.getElementById('status').textContent='Paiement échoué. Contactez l’opérateur.';const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}}catch(e){}}" +
+          "const timer=setInterval(refresh,4000);refresh();</script></body></html>";
+        return new Response(html, { status: 200, headers: {
+          "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+          "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff",
+          "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+        }});
+      }
+
+
 
       if (request.method === "POST" && url.pathname === "/v1/activations") {
         const ipLimit = await enforceRateLimit(
@@ -308,13 +450,29 @@ export default {
         if (!response.ok || !payload) return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
         const user = await verifyOperator(env, String(payload.accessToken), false);
         if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 403, allowedOrigin);
-        const factorResponse = await authRequest(env, "factors", { method: "GET" }, String(payload.accessToken));
+        // Supabase exposes the enrolled MFA factor list through PostgREST,
+        // not GET /auth/v1/factors (which returns 405 on Auth).
+        const factorResponse = await fetch(
+          env.SUPABASE_URL.replace(/\/$/, "") +
+            "/rest/v1/auth/factors?select=id,factor_type,status,friendly_name",
+          {
+            method: "GET",
+            headers: {
+              apikey: env.SUPABASE_PUBLISHABLE_KEY,
+              authorization: "Bearer " + String(payload.accessToken),
+              accept: "application/json",
+            },
+          },
+        );
         const factorData: unknown = await factorResponse.json().catch(() => null);
-        const totpFactors = isObject(factorData) && Array.isArray(factorData.totp)
-          ? factorData.totp.filter((factor): factor is JsonObject =>
-              isObject(factor) && factor.status === "verified" && typeof factor.id === "string")
-              .map((factor) => ({ id: factor.id, friendlyName: factor.friendly_name ?? "Authenticator" }))
-          : [];
+        if (!factorResponse.ok || !Array.isArray(factorData)) {
+          logSupabaseAuthFailure("list_mfa_factors", factorResponse.status, factorData);
+          return json({ error: "OPERATOR_MFA_FACTORS_UNAVAILABLE" }, 503, allowedOrigin);
+        }
+        const totpFactors = factorData.filter((factor): factor is JsonObject =>
+          isObject(factor) && factor.factor_type === "totp" &&
+          factor.status === "verified" && typeof factor.id === "string")
+          .map((factor) => ({ id: factor.id, friendlyName: factor.friendly_name ?? "Authenticator" }));
         return json({
           session: payload,
           email: user.email,
@@ -361,6 +519,7 @@ export default {
         }, accessToken);
         const challenge: unknown = await response.json().catch(() => null);
         if (!response.ok || !isObject(challenge) || typeof challenge.id !== "string") {
+          logSupabaseAuthFailure("create_mfa_challenge", response.status, challenge);
           return json({ error: "OPERATOR_MFA_CHALLENGE_FAILED" }, 400, allowedOrigin);
         }
         return json({ challengeId: challenge.id }, 200, allowedOrigin);
@@ -382,9 +541,15 @@ export default {
         }, accessToken);
         const session: unknown = await response.json().catch(() => null);
         const payload = readSession(session);
-        if (!response.ok || !payload) return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        if (!response.ok || !payload) {
+          logSupabaseAuthFailure("verify_mfa_factor", response.status, session);
+          return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        }
         const verified = await verifyOperator(env, String(payload.accessToken), true);
-        if (!verified) return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        if (!verified) {
+          console.error("[operator-auth] MFA verification returned a session that failed operator/AAL2 validation");
+          return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        }
         return json({ session: payload, email: verified.email, aal: "aal2" }, 200, allowedOrigin);
       }
 
@@ -466,6 +631,79 @@ export default {
           p_display_name: body.displayName,
         });
         return json(result, 201, allowedOrigin);
+      }
+
+
+      const organizationPayments = url.pathname.match(/^\/operator\/organizations\/([^/]+)\/payments$/);
+      if (organizationPayments && !parseUuid(organizationPayments[1])) {
+        return json({ error: "INVALID_ORGANIZATION_ID" }, 400, allowedOrigin);
+      }
+      if (request.method === "POST" && organizationPayments) {
+        if (!env.TRANZAK_API_KEY) return json({ error: "PAYMENT_PROVIDER_NOT_CONFIGURED" }, 503, allowedOrigin);
+        const body = await readObject(request);
+        const planCode = typeof body?.planCode === "string" ? body.planCode : "";
+        const billingInterval = typeof body?.billingInterval === "string" ? body.billingInterval : "";
+        const paymentMethod = typeof body?.paymentMethod === "string" ? body.paymentMethod : "";
+        const customerName = typeof body?.customerName === "string" ? body.customerName.trim() : "";
+        const customerEmail = typeof body?.customerEmail === "string" ? body.customerEmail.trim() : "";
+        if (!["OMNIKES_149","OMNIKES_249","OMNIKES_299"].includes(planCode) ||
+            !["MONTHLY","ANNUAL"].includes(billingInterval) ||
+            !["moncash","natcash","card"].includes(paymentMethod) ||
+            customerName.length < 2 || customerName.length > 160 ||
+            (customerEmail && (customerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)))) {
+          return json({ error: "INVALID_PAYMENT_REQUEST" }, 400, allowedOrigin);
+        }
+        const reference = "OKS-" + crypto.randomUUID();
+        const intent = await supabaseRpc<{ amount: number; currency: string }>(
+          env, "license_operator_create_payment_intent", {
+            p_actor_email: actor,
+            p_organization_id: organizationPayments[1],
+            p_reference: reference,
+            p_plan_code: planCode,
+            p_billing_interval: billingInterval,
+            p_payment_method: paymentMethod,
+            p_customer_name: customerName,
+            p_customer_email: customerEmail || null,
+          },
+        );
+        let providerPayment: Awaited<ReturnType<typeof createTranzakPayment>>;
+        try {
+          providerPayment = await createTranzakPayment(env.TRANZAK_API_KEY, {
+            amount: Number(intent.amount),
+            currency: "USD",
+            paymentMethod: paymentMethod as "moncash" | "natcash" | "card",
+            customerName,
+            customerEmail: customerEmail || undefined,
+            reference,
+            description: "Abonnement OmniKes " + planCode + " " + billingInterval,
+          });
+        } catch (error) {
+          await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
+          throw error;
+        }
+        if ((paymentMethod === "card" && (!providerPayment.client_secret || !providerPayment.publishable_key)) ||
+            (paymentMethod !== "card" && !providerPayment.payment_url)) {
+          await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
+          return json({ error: "PAYMENT_PROVIDER_INVALID_RESPONSE" }, 502, allowedOrigin);
+        }
+        const mappedStatus = providerPayment.status === "processing" ? "PROCESSING" : "PENDING";
+        await supabaseRpc(env, "license_payment_attach_provider", {
+          p_reference: reference,
+          p_transaction_id: providerPayment.transaction_id,
+          p_status: mappedStatus,
+          p_charged_amount: Number(providerPayment.amount),
+          p_charged_currency: providerPayment.currency,
+          p_checkout_url: providerPayment.payment_url ?? null,
+          p_client_secret: providerPayment.client_secret ?? null,
+          p_publishable_key: providerPayment.publishable_key ?? null,
+          p_provider_metadata: { paymentIntentId: providerPayment.payment_intent_id ?? null },
+        });
+        const checkoutBase = (env.PUBLIC_CHECKOUT_BASE_URL || url.origin).replace(/\/$/, "");
+        return json({
+          reference, status: mappedStatus, amount: providerPayment.amount,
+          currency: providerPayment.currency, paymentMethod,
+          checkoutUrl: checkoutBase + "/checkout/" + encodeURIComponent(reference),
+        }, 201, allowedOrigin);
       }
 
       const organizationSubscriptions = url.pathname.match(/^\/operator\/organizations\/([^/]+)\/subscriptions$/);
