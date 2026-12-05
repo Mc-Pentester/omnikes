@@ -289,8 +289,8 @@ export default {
         const currency = String(payment.currency ?? "");
         const safe = (value: string) => value.replace(/[&<>"']/g, (c) =>
           ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c] ?? c));
-        const isCard = method === "card" && Boolean(clientSecret && publishableKey);
-        const isMobileMoney = (method === "moncash" || method === "natcash") &&
+        const isCard = !["SUCCEEDED","FAILED","CANCELLED"].includes(status) && method === "card" && Boolean(clientSecret && publishableKey);
+        const isMobileMoney = !["SUCCEEDED","FAILED","CANCELLED"].includes(status) && (method === "moncash" || method === "natcash") &&
           checkoutUrl.startsWith("https://");
         const csp = [
           "default-src 'none'",
