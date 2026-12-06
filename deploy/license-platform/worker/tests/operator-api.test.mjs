@@ -349,3 +349,54 @@ test("Worker origin is not implicitly trusted on public API routes", async () =>
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "ORIGIN_NOT_ALLOWED" });
 });
+
+
+test("TOTP verification reports a safe expired-or-rejected-code error instead of masking every failure", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/auth/v1/user")) return userResponse();
+    if (url.endsWith("/auth/v1/factors/11111111-1111-4111-8111-111111111111/verify")) {
+      return new Response(JSON.stringify({ code: "mfa_verification_failed", msg: "Sensitive upstream detail" }), { status: 400 });
+    }
+    throw new Error("Unexpected upstream request: " + url);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/mfa/verify", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        accessToken: token({ aal: "aal1" }),
+        factorId: "11111111-1111-4111-8111-111111111111",
+        challengeId: "22222222-2222-4222-8222-222222222222",
+        code: "123456",
+      }),
+    }), env);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "OPERATOR_MFA_CODE_REJECTED_OR_EXPIRED" });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("TOTP verification rejects malformed challenge identifiers before contacting Supabase", async () => {
+  const originalFetch = globalThis.fetch;
+  let verifyCalled = false;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/auth/v1/user")) return userResponse();
+    verifyCalled = true;
+    throw new Error("MFA verify should not be called for malformed challenge ids");
+  };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/mfa/verify", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        accessToken: token({ aal: "aal1" }),
+        factorId: "11111111-1111-4111-8111-111111111111",
+        challengeId: "not-a-uuid",
+        code: "123456",
+      }),
+    }), env);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "OPERATOR_MFA_CHALLENGE_INVALID" });
+    assert.equal(verifyCalled, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
