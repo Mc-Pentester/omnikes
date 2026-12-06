@@ -532,23 +532,34 @@ export default {
         const challengeId = typeof body?.challengeId === "string" ? body.challengeId : "";
         const code = typeof body?.code === "string" ? body.code.trim() : "";
         const user = await verifyOperator(env, accessToken, false);
-        if (!user || !parseUuid(factorId) || !parseUuid(challengeId) || !/^\d{6,8}$/.test(code)) {
-          return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+        if (!user) {
+          console.error("[operator-auth] MFA verify rejected: pre-verification operator session invalid");
+          return json({ error: "OPERATOR_MFA_SESSION_INVALID" }, 401, allowedOrigin);
+        }
+        if (!parseUuid(factorId) || !parseUuid(challengeId)) {
+          return json({ error: "OPERATOR_MFA_CHALLENGE_INVALID" }, 400, allowedOrigin);
+        }
+        if (!/^\d{6,8}$/.test(code)) {
+          return json({ error: "OPERATOR_MFA_CODE_FORMAT_INVALID" }, 400, allowedOrigin);
         }
         const response = await authRequest(env, "factors/" + factorId + "/verify", {
           method: "POST",
           body: JSON.stringify({ challenge_id: challengeId, code }),
         }, accessToken);
         const session: unknown = await response.json().catch(() => null);
-        const payload = readSession(session);
-        if (!response.ok || !payload) {
+        if (!response.ok) {
           logSupabaseAuthFailure("verify_mfa_factor", response.status, session);
-          return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+          return json({ error: "OPERATOR_MFA_CODE_REJECTED_OR_EXPIRED" }, 401, allowedOrigin);
+        }
+        const payload = readSession(session);
+        if (!payload) {
+          console.error("[operator-auth] MFA verify succeeded upstream but returned an incomplete session");
+          return json({ error: "OPERATOR_MFA_SESSION_RESPONSE_INVALID" }, 502, allowedOrigin);
         }
         const verified = await verifyOperator(env, String(payload.accessToken), true);
         if (!verified) {
           console.error("[operator-auth] MFA verification returned a session that failed operator/AAL2 validation");
-          return json({ error: "OPERATOR_MFA_VERIFICATION_FAILED" }, 401, allowedOrigin);
+          return json({ error: "OPERATOR_MFA_AAL2_VALIDATION_FAILED" }, 403, allowedOrigin);
         }
         return json({ session: payload, email: verified.email, aal: "aal2" }, 200, allowedOrigin);
       }
