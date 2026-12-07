@@ -60,6 +60,62 @@ test("scheduled reconciliation verifies and settles a completed pending Tranzak 
   }
 });
 
+test("scheduled reconciliation keeps a MonCash payment pending until Tranzak confirms completion", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const reference = "OKS-moncash-pending-0001";
+  const transactionId = "17843268616391";
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith("/rest/v1/rpc/license_payment_list_reconciliation_candidates")) {
+      calls.push("list");
+      return new Response(JSON.stringify([{ reference, transaction_id: transactionId }]), { status: 200 });
+    }
+    if (url.endsWith("/api/gateway/v1/payments/" + transactionId + "/verify")) {
+      calls.push("provider-verify");
+      return new Response(JSON.stringify({ success: true, data: { status: "pending" } }), { status: 200 });
+    }
+    if (url.endsWith("/api/gateway/v1/payments/" + transactionId)) {
+      calls.push("provider-read");
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          transaction_id: transactionId,
+          reference,
+          amount: "19370.00",
+          currency: "HTG",
+          status: "processing",
+          payment_method: "moncash",
+        },
+      }), { status: 200 });
+    }
+    if (url.endsWith("/rest/v1/rpc/license_payment_recover_provider")) {
+      calls.push("persist-pending");
+      const body = JSON.parse(String(init.body));
+      assert.equal(body.p_status, "processing");
+      assert.equal(body.p_amount, 19370);
+      assert.equal(body.p_currency, "HTG");
+      return new Response(JSON.stringify({ status: "PROCESSING" }), { status: 200 });
+    }
+    if (url.endsWith("/rest/v1/rpc/license_expire_due_subscriptions")) {
+      calls.push("expire");
+      return new Response(JSON.stringify({ expiredCount: 0 }), { status: 200 });
+    }
+    throw new Error("Unexpected request: " + url);
+  };
+  try {
+    await worker.scheduled({}, {
+      SUPABASE_URL: "https://supabase.example.test",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role-test",
+      TRANZAK_API_KEY: "tk_test_key",
+    }, {});
+    assert.deepEqual(calls, ["list", "provider-verify", "provider-read", "persist-pending", "expire"]);
+    assert.equal(calls.includes("settle"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("scheduled reconciliation continues to expiry when a provider read fails", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
