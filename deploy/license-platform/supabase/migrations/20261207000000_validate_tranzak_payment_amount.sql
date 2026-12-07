@@ -49,9 +49,9 @@ begin
   v_conversion_amount := v_conversion->>'charged_amount';
   v_conversion_currency := v_conversion->>'charged_currency';
 
-  if coalesce(v_original_amount, '') !~ '^[0-9]+(\\.[0-9]+)?$'
-     or coalesce(v_rate, '') !~ '^[0-9]+(\\.[0-9]+)?$'
-     or coalesce(v_conversion_amount, '') !~ '^[0-9]+(\\.[0-9]+)?$' then
+  if coalesce(v_original_amount, '') !~ '^[0-9]+([.][0-9]+)?$'
+     or coalesce(v_rate, '') !~ '^[0-9]+([.][0-9]+)?$'
+     or coalesce(v_conversion_amount, '') !~ '^[0-9]+([.][0-9]+)?$' then
     return false;
   end if;
 
