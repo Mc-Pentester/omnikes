@@ -7,6 +7,7 @@ workers_dev = true
 
 [vars]
 ALLOWED_ORIGIN = "https://mc-pentester.github.io"
+SUPABASE_URL = "https://hwsukkwdkqifzboghraw.supabase.co"
 
 # Public activation endpoints: conservative per-IP and per-code limits.
 [[ratelimits]]
