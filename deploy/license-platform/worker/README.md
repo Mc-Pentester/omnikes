@@ -317,3 +317,39 @@ entitlement resolver then keeps historical read/export access.
    refund/dispute handling and support terms before switching to live keys.
 
 Do not deploy live keys or apply the production migration as part of CI.
+
+
+### Automated Tranzak sandbox runner (GitHub Actions)
+
+The repository includes a manual-only workflow:
+`.github/workflows/tranzak-sandbox-transactions.yml`.
+It is deliberately excluded from push/PR triggers and never deploys the Worker.
+
+One-time setup:
+1. In GitHub, open **Settings → Environments** and create an environment named
+   `tranzak-sandbox`.
+2. Add an environment secret named `TRANZAK_TEST_API_KEY` containing only the
+   Tranzak sandbox API key whose prefix is `tk_test_`. Do not add a live key.
+3. Open **Actions → Tranzak sandbox transactions → Run workflow**, select
+   `feat/hybrid-subscriptions-multimarket-payments`, and run it.
+
+The runner creates three USD 1.00 sandbox transactions sequentially:
+- **MonCash:** creates, calls the provider verify endpoint, retrieves the
+  transaction and requires the final provider status to be `completed`.
+- **NatCash:** performs the same create/verify/retrieve check supported by the
+  sandbox API. This is a provider API smoke test; it does not simulate a payer
+  opening the hosted payment page.
+- **Card:** validates creation and the required card-intent response fields.
+  It does not complete a card payment. Complete that step separately in the
+  OmniKès checkout UI with Tranzak's documented sandbox test card.
+
+The runner fails before making any HTTP request unless the secret begins with
+`tk_test_`. It does not print the API key, payment URL, card client secret or
+publishable key. It uses no Supabase credentials and does not create or settle
+an OmniKès subscription. Therefore a successful run proves Tranzak sandbox API
+connectivity and the stated provider checks only; it is not an end-to-end
+checkout/webhook/settlement certification.
+
+Do not add `TRANZAK_API_KEY` from the production Worker to this GitHub
+environment. Keep production Worker secrets and the sandbox GitHub secret
+separate.
