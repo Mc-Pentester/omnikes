@@ -43,12 +43,13 @@ const proformaId = 'proforma-regression';
 const itemId = 'item-regression';
 
 function arrangeExistingItem(quantity = 2) {
+  let currentQuantity = quantity;
   const existingItem = {
     id: itemId,
     proformaId,
     quantity,
     unitPrice: 75,
-    totalPrice: 150,
+    totalPrice: 75 * quantity,
     discount: 0,
     packaging: 'UNIT',
     baseUnits: 1,
@@ -68,15 +69,18 @@ function arrangeExistingItem(quantity = 2) {
 
   prismaMock.proformaItem.findFirst
     .mockResolvedValueOnce(existingItem)
-    .mockResolvedValueOnce({ ...existingItem, quantity });
+    .mockImplementationOnce(async () => ({ ...existingItem, quantity: currentQuantity }));
   repositoryMock.findById.mockResolvedValue({
     id: proformaId,
     organizationId,
     status: 'DRAFT',
   });
+  repositoryMock.updateItem.mockImplementation(async (_id, _orgId, data) => {
+    currentQuantity = data.quantity ?? currentQuantity;
+  });
   repositoryMock.listItems.mockImplementation(async () => [{
     unitPrice: 75,
-    quantity,
+    quantity: currentQuantity,
     discount: 0,
   }]);
   prismaMock.proforma.findFirst.mockResolvedValue({
