@@ -38,6 +38,17 @@ begin
     raise exception 'A pending payment must not activate a subscription';
   end if;
 
+  -- A card payment must match the exact USD plan price; underpayment is rejected.
+  begin
+    perform public.license_payment_attach_provider(
+      v_reference, 'ci-underpaid-' || replace(gen_random_uuid()::text, '-', ''),
+      'PENDING', 248.99, 'USD', null, 'pi_underpaid', 'pk_test_public', '{}'::jsonb
+    );
+    raise exception 'EXPECTED_PAYMENT_AMOUNT_MISMATCH_NOT_RAISED';
+  exception when others then
+    if sqlerrm <> 'PAYMENT_AMOUNT_MISMATCH' then raise; end if;
+  end;
+
   v_attached := public.license_payment_attach_provider(
     v_reference, 'ci-tx-' || replace(gen_random_uuid()::text, '-', ''),
     'PENDING', 249.00, 'USD', null, 'pi_test_secret', 'pk_test_public', '{}'::jsonb
@@ -114,9 +125,21 @@ begin
     raise exception 'Retry created a duplicate payment intent instead of reusing the existing one';
   end if;
 
+  -- Missing or inconsistent USD-to-HTG conversion evidence must never attach.
+  begin
+    perform public.license_payment_attach_provider(
+      v_pending_reference, 'ci-pending-invalid-' || replace(gen_random_uuid()::text, '-', ''),
+      'PROCESSING', 1949, 'HTG', 'https://pay.example.test/pending', null, null, '{}'::jsonb
+    );
+    raise exception 'EXPECTED_PAYMENT_AMOUNT_MISMATCH_NOT_RAISED';
+  exception when others then
+    if sqlerrm <> 'PAYMENT_AMOUNT_MISMATCH' then raise; end if;
+  end;
+
   perform public.license_payment_attach_provider(
     v_pending_reference, 'ci-pending-tx-' || replace(gen_random_uuid()::text, '-', ''),
-    'PROCESSING', 1948.70, 'HTG', 'https://pay.example.test/pending', null, null, '{}'::jsonb
+    'PROCESSING', 1949, 'HTG', 'https://pay.example.test/pending', null, null,
+    '{"conversion":{"original_amount":14.99,"original_currency":"USD","exchange_rate":130,"charged_amount":1949,"charged_currency":"HTG"}}'::jsonb
   );
   update public.license_payments
      set updated_at = now() - interval '20 minutes'
@@ -134,12 +157,13 @@ begin
   );
   perform public.license_payment_attach_provider(
     v_failed_reference, 'ci-failed-tx-' || replace(gen_random_uuid()::text, '-', ''),
-    'PROCESSING', 1948.70, 'HTG', 'https://pay.example.test/ci', null, null, '{}'::jsonb
+    'PROCESSING', 1949, 'HTG', 'https://pay.example.test/ci', null, null,
+    '{"conversion":{"original_amount":14.99,"original_currency":"USD","exchange_rate":130,"charged_amount":1949,"charged_currency":"HTG"}}'::jsonb
   );
   perform public.license_payment_apply_verified(
     v_failed_reference,
     (select provider_transaction_id from public.license_payments where reference = v_failed_reference),
-    'failed', 1948.70, 'HTG', '{}'::jsonb
+    'failed', 1949, 'HTG', '{}'::jsonb
   );
   if exists (select 1 from public.license_payments where reference = v_failed_reference and status <> 'FAILED') then
     raise exception 'Failed provider payment was not marked failed';
@@ -180,8 +204,8 @@ begin
 
   perform public.license_payment_recover_provider(
     v_unknown_reference, 'ci-recovered-tx-' || replace(gen_random_uuid()::text, '-', ''),
-    'processing', 1948.70, 'HTG', 'https://pay.example.test/recovered',
-    null, null, '{"recovered":true}'::jsonb
+    'processing', 1949, 'HTG', 'https://pay.example.test/recovered',
+    null, null, '{"recovered":true,"conversion":{"original_amount":14.99,"original_currency":"USD","exchange_rate":130,"charged_amount":1949,"charged_currency":"HTG"}}'::jsonb
   );
   if not exists (
     select 1 from public.license_payments
