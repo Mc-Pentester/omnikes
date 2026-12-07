@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   createTranzakPayment,
   retrieveTranzakPayment,
+  verifyTranzakPayment,
   verifyTranzakSignature,
 } from "../src/tranzak.ts";
 
@@ -65,6 +66,32 @@ test("Tranzak payment retrieval unwraps the provider data envelope", async () =>
     const payment = await retrieveTranzakPayment("tk_test_secret", "1234567890123");
     assert.equal(payment.status, "completed");
     assert.equal(payment.reference, "OKS-test-reference-002");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Tranzak verification refreshes provider status using the documented POST endpoint", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedUrl = "";
+  let requestedMethod = "";
+  globalThis.fetch = async (input, init = {}) => {
+    requestedUrl = String(input);
+    requestedMethod = init.method ?? "GET";
+    assert.equal(new Headers(init.headers).get("X-Api-Key"), "tk_test_secret");
+    return new Response(JSON.stringify({ success: true, data: { status: "completed" } }), { status: 200 });
+  };
+  try {
+    const status = await verifyTranzakPayment("tk_test_secret", "1234567890123");
+    assert.equal(requestedUrl, "https://api.tranzak.co/api/gateway/v1/payments/1234567890123/verify");
+    assert.equal(requestedMethod, "POST");
+    assert.equal(status, "completed");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Tranzak verification rejects an incomplete provider response", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ success: true, data: {} }), { status: 200 });
+  try {
+    await assert.rejects(() => verifyTranzakPayment("tk_test_secret", "1234567890123"), /PAYMENT_PROVIDER_INVALID_RESPONSE/);
   } finally { globalThis.fetch = originalFetch; }
 });
 
