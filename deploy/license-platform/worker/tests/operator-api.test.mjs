@@ -311,3 +311,32 @@ test("Worker origin is not implicitly trusted on public API routes", async () =>
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "ORIGIN_NOT_ALLOWED" });
 });
+
+
+test("password login reports missing Supabase auth configuration before contacting the provider", async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => { called = true; throw new Error("must not be called"); };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "operator@example.test", password: "test-password" }),
+    }), { ...env, SUPABASE_URL: "" });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "OPERATOR_AUTH_CONFIGURATION_MISSING" });
+    assert.equal(called, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("password login reports Supabase transport failures separately from bad credentials", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new TypeError("simulated upstream network failure"); };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "operator@example.test", password: "test-password" }),
+    }), env);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "OPERATOR_AUTH_PROVIDER_UNAVAILABLE" });
+  } finally { globalThis.fetch = originalFetch; }
+});
