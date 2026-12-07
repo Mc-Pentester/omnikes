@@ -124,6 +124,27 @@ export async function retrieveTranzakPayment(
 }
 
 /**
+ * Ask Tranzak to refresh a transaction's provider-side status.
+ * This is required for sandbox MonCash, which does not emit webhooks.
+ * The subsequent GET retrieval remains authoritative for identity and amount.
+ */
+export async function verifyTranzakPayment(
+  apiKey: string,
+  transactionId: string,
+): Promise<string> {
+  const payload = await request<unknown>(
+    apiKey,
+    "/payments/" + encodeURIComponent(transactionId) + "/verify",
+    { method: "POST" },
+  );
+  if (!isRecord(payload) || payload.success !== true || !isRecord(payload.data) ||
+      typeof payload.data.status !== "string" || !payload.data.status.trim()) {
+    throw new Error("PAYMENT_PROVIDER_INVALID_RESPONSE");
+  }
+  return payload.data.status.toLowerCase();
+}
+
+/**
  * Recover a POST /payments request whose response was lost.
  * Tranzak explicitly recommends looking up the merchant reference before retrying:
  * its reference field is not an idempotency key and duplicate POSTs can charge twice.
