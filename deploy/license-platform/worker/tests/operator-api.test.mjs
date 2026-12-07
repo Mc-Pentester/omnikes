@@ -139,15 +139,15 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
       }), { status: 200 });
     }
     if (url.endsWith("/auth/v1/user")) return userResponse();
-    if (url.includes("/rest/v1/auth/factors?select=")) {
+    if (url.endsWith("/auth/v1/factors")) {
       assert.equal(init?.method ?? "GET", "GET");
       assert.equal(new Headers(init?.headers).get("apikey"), env.SUPABASE_PUBLISHABLE_KEY);
       assert.equal(new Headers(init?.headers).get("authorization"), "Bearer " + accessToken);
-      return new Response(JSON.stringify([
+      return new Response(JSON.stringify({ factors: [
         { id: "11111111-1111-4111-8111-111111111111", factor_type: "totp", status: "verified", friendly_name: "OmniKes operator" },
         { id: "33333333-3333-4333-8333-333333333333", factor_type: "totp", status: "unverified", friendly_name: "Pending device" },
         { id: "44444444-4444-4444-8444-444444444444", factor_type: "phone", status: "verified", friendly_name: "Phone" },
-      ]), { status: 200 });
+      ]}), { status: 200 });
     }
     throw new Error("Unexpected upstream request: " + url);
   };
