@@ -317,17 +317,18 @@ export default {
         if (!response.ok || !payload) return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
         const user = await verifyOperator(env, String(payload.accessToken), false);
         if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 403, allowedOrigin);
-        // Supabase exposes factor listing through PostgREST, not the
-        // POST-only Auth API /auth/v1/factors route.
+        // List factors through the Auth Admin API. The Auth schema is not
+        // guaranteed to be exposed through PostgREST on every Supabase project.
         let factorResponse: Response;
         try {
           factorResponse = await fetch(
-            env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/auth/factors",
+            env.SUPABASE_URL.replace(/\/$/, "") +
+              "/auth/v1/admin/users/" + encodeURIComponent(user.id) + "/factors",
             {
               method: "GET",
               headers: {
-                apikey: env.SUPABASE_PUBLISHABLE_KEY,
-                authorization: "Bearer " + String(payload.accessToken),
+                apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+                authorization: "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY,
                 accept: "application/json",
               },
             },
