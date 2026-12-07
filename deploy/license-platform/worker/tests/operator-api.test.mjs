@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import worker from "../src/index.ts";
 
 const allowRateLimit = { limit: async () => ({ success: true }) };
@@ -340,4 +341,21 @@ test("password login reports Supabase transport failures separately from bad cre
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { error: "OPERATOR_AUTH_PROVIDER_UNAVAILABLE" });
   } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("public-key endpoint derives only the matching Ed25519 SPKI from the Worker signing key", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const privatePkcs8 = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  const expectedSpki = publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  const response = await worker.fetch(
+    new Request("https://licenses.example.test/v1/public-key"),
+    { ...env, LICENSE_ED25519_PRIVATE_KEY_PKCS8: privatePkcs8 },
+  );
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.publicKeySpki, expectedSpki);
+  assert.equal(result.algorithm, "Ed25519");
+  assert.equal(result.format, "DER-SPKI");
+  assert.equal(JSON.stringify(result).includes(privatePkcs8), false);
 });

@@ -67,6 +67,36 @@ const fromB64 = (value: string) => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 };
 
+let cachedPublicKeySpki: string | null = null;
+
+async function getLicensePublicKeySpki(env: Env): Promise<string> {
+  if (cachedPublicKeySpki) return cachedPublicKeySpki;
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    fromB64(env.LICENSE_ED25519_PRIVATE_KEY_PKCS8),
+    { name: "Ed25519" },
+    true,
+    ["sign"],
+  );
+  const privateJwk = await crypto.subtle.exportKey("jwk", privateKey) as JsonWebKey;
+  if (privateJwk.kty !== "OKP" || privateJwk.crv !== "Ed25519" ||
+      typeof privateJwk.x !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(privateJwk.x)) {
+    throw new Error("LICENSE_PUBLIC_KEY_DERIVATION_FAILED");
+  }
+  const publicKey = await crypto.subtle.importKey(
+    "jwk",
+    { kty: "OKP", crv: "Ed25519", x: privateJwk.x, ext: true, key_ops: ["verify"] },
+    { name: "Ed25519" },
+    true,
+    ["verify"],
+  );
+  const spkiBuffer = await crypto.subtle.exportKey("spki", publicKey) as ArrayBuffer;
+  const spki = new Uint8Array(spkiBuffer);
+  if (spki.length !== 44) throw new Error("LICENSE_PUBLIC_KEY_DERIVATION_FAILED");
+  cachedPublicKeySpki = btoa(String.fromCharCode(...spki));
+  return cachedPublicKeySpki;
+}
+
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -213,6 +243,15 @@ export default {
     try {
       if (request.method === "GET" && url.pathname === "/health") {
         return json({ status: "ok", service: "omnikes-license-api" }, 200, allowedOrigin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/v1/public-key") {
+        try {
+          const publicKeySpki = await getLicensePublicKeySpki(env);
+          return json({ publicKeySpki, algorithm: "Ed25519", format: "DER-SPKI" }, 200, allowedOrigin);
+        } catch {
+          return json({ error: "LICENSE_PUBLIC_KEY_UNAVAILABLE" }, 503, allowedOrigin);
+        }
       }
 
       if (request.method === "POST" && url.pathname === "/v1/activations") {
