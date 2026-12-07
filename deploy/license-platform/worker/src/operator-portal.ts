@@ -552,10 +552,17 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
           customerEmail: $('payment-customer-email').value.trim()
         })
       });
+      if (result.status === 'CREATION_UNKNOWN') {
+        $('payment-link').removeAttribute('href');
+        $('payment-link').textContent = '';
+        $('payment-link-summary').textContent = result.message || 'Vérification du paiement en cours. Ne relancez pas le paiement.';
+        $('payment-link-result').classList.remove('hidden');
+        return;
+      }
       if (!result.checkoutUrl) throw new Error('La plateforme n’a pas renvoyé de lien de paiement.');
       $('payment-link').href = result.checkoutUrl;
       $('payment-link').textContent = result.checkoutUrl;
-      $('payment-link-summary').textContent = 'Montant demandé : ' + result.amount + ' ' + result.currency + ' — statut : ' + result.status;
+      $('payment-link-summary').textContent = 'Montant demandé : ' + result.amount + ' ' + result.currency + ' — statut : ' + result.status + (result.reused ? ' — lien existant réutilisé' : '');
       $('payment-link-result').classList.remove('hidden');
     } catch (error) { showError(error.message); }
     finally { if (submitButton) submitButton.disabled = false; }
