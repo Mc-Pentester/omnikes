@@ -756,6 +756,8 @@ export class ProformaService {
             unitPrice: item.unitPrice,
             totalPrice: item.totalPrice,
             discount: item.discount,
+            packaging: item.packaging,
+            baseUnits: item.baseUnits,
           },
         });
       }
