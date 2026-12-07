@@ -103,11 +103,20 @@ test("scheduled reconciliation recovers a create-timeout payment by merchant ref
         data: {
           transaction_id: transactionId,
           reference,
-          amount: "149.00",
-          currency: "USD",
+          amount: "19370.00",
+          currency: "HTG",
           status: "processing",
           payment_url: "https://pay.example.test/recovered",
-          metadata: { recovered: true },
+          metadata: {
+            recovered: true,
+            tranzak_conversion: {
+              original_amount: 149,
+              original_currency: "USD",
+              exchange_rate: 130,
+              charged_amount: 19370,
+              charged_currency: "HTG",
+            },
+          },
         },
       }), { status: 200 });
     }
@@ -118,6 +127,9 @@ test("scheduled reconciliation recovers a create-timeout payment by merchant ref
       assert.equal(body.p_transaction_id, transactionId);
       assert.equal(body.p_status, "processing");
       assert.equal(body.p_checkout_url, "https://pay.example.test/recovered");
+      assert.equal(body.p_amount, 19370);
+      assert.equal(body.p_currency, "HTG");
+      assert.equal(body.p_provider_metadata.conversion.original_amount, 149);
       return new Response(JSON.stringify({ status: "PROCESSING" }), { status: 200 });
     }
     if (url.endsWith("/rest/v1/rpc/license_expire_due_subscriptions")) {
