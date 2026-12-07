@@ -211,6 +211,7 @@ export default function NewProformaPage() {
           variantId: item.variantId,
           quantity: item.quantity,
           packaging: item.packaging,
+          unitPrice: item.unitPrice,
         })),
       };
 
@@ -538,12 +539,16 @@ export default function NewProformaPage() {
                     <div className="bg-background p-4 rounded-md border border-border">
                       <h3 className="text-sm font-medium text-foreground mb-3">Articles ajoutés</h3>
                       <div className="space-y-2">
-                        {items.map((item) => (
-                          <div key={item.variantId + '-' + item.packaging} className="flex items-center justify-between bg-surface p-2 rounded border border-border">
-                            <div>
+                        {items.map((item, index) => (
+                          <div key={item.variantId + '-' + item.packaging} className="flex items-center justify-between gap-3 bg-surface p-2 rounded border border-border">
+                            <div className="min-w-0 flex-1">
                               <div className="font-medium text-sm">{item.variant.product.name}</div>
-                              <div className="text-xs text-muted">{item.variant.sku}</div>
-                              <div className="text-xs text-muted">{item.quantity} × {item.unitPrice.toFixed(2)} HTG / {item.packaging === 'CASE' ? 'caisse (' + item.baseUnits + ' unités)' : item.packaging === 'DOZEN' ? 'douzaine' : item.packaging === 'PACK3' ? 'lot de 3' : 'unité'}</div>
+                              <div className="text-xs text-muted">{item.variant.sku} · {item.packaging === 'CASE' ? 'caisse (' + item.baseUnits + ' unités)' : item.packaging === 'DOZEN' ? 'douzaine' : item.packaging === 'PACK3' ? 'lot de 3' : 'unité'}</div>
+                              <label className="mt-1 flex items-center gap-2 text-xs text-muted">Prix unitaire sur cette proforma
+                                <input type="number" min="0" max="99999999.99" step="0.01" value={item.unitPrice} onChange={(e) => { const value = e.target.value; setItems(current => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, unitPrice: value === '' ? 0 : Math.max(0, Number(value)) } : entry)); }} className="w-32 px-2 py-1 border border-border-strong rounded-md text-sm text-foreground" />
+                                <span>HTG</span>
+                              </label>
+                              <div className="text-xs text-muted">{item.quantity} × {item.unitPrice.toFixed(2)} HTG</div>
                             </div>
                             <Button
                               type="button"

@@ -136,7 +136,9 @@ export class ProformaService {
           if (!Number.isInteger(baseUnits) || baseUnits < 1 || configuredPrice == null || Number(configuredPrice) < 0) {
             throw new Error('Selected packaging is not configured for ' + variant.sku);
           }
-          const serverPrice = roundMoney(Number(configuredPrice));
+          const catalogPrice = roundMoney(Number(configuredPrice));
+          const serverPrice = item.unitPrice === undefined ? catalogPrice : roundMoney(item.unitPrice);
+          if (!Number.isFinite(serverPrice) || serverPrice < 0) throw new Error('Invalid proforma line price');
           const totalPrice = roundMoney(serverPrice * item.quantity);
 
           await tx.proformaItem.create({
@@ -346,7 +348,9 @@ export class ProformaService {
     if (!Number.isInteger(baseUnits) || baseUnits < 1 || configuredPrice == null || Number(configuredPrice) < 0) {
       throw new Error('Selected packaging is not configured for ' + variant.sku);
     }
-    const serverPrice = roundMoney(Number(configuredPrice));
+    const catalogPrice = roundMoney(Number(configuredPrice));
+    const serverPrice = data.unitPrice === undefined ? catalogPrice : roundMoney(data.unitPrice);
+    if (!Number.isFinite(serverPrice) || serverPrice < 0) throw new Error('Invalid proforma line price');
     const quantity = validatedData.quantity;
     const discount = roundMoney(validatedData.discount || 0);
 
@@ -389,7 +393,7 @@ export class ProformaService {
     // Only quantity and discount are client-editable. The parent proforma,
     // variant, unit price and line total must never be reassigned by request data.
     const validatedData = proformaItemSchema.partial()
-      .omit({ proformaId: true, variantId: true, unitPrice: true, totalPrice: true })
+      .omit({ proformaId: true, variantId: true, totalPrice: true })
       .parse(data);
 
     const item = await prisma.proformaItem.findFirst({
@@ -434,7 +438,11 @@ export class ProformaService {
     if (!Number.isInteger(baseUnits) || baseUnits < 1 || configuredPrice == null || Number(configuredPrice) < 0) {
       throw new Error('Selected packaging is not configured for ' + item.variant.sku);
     }
-    const unitPrice = roundMoney(Number(configuredPrice));
+    const catalogPrice = roundMoney(Number(configuredPrice));
+    const unitPrice = validatedData.unitPrice === undefined
+      ? (validatedData.packaging !== undefined && validatedData.packaging !== item.packaging ? catalogPrice : roundMoney(Number(item.unitPrice)))
+      : roundMoney(validatedData.unitPrice);
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new Error('Invalid proforma line price');
     const discount = roundMoney(validatedData.discount ?? Number(item.discount));
     const grossAmount = unitPrice * quantity;
     if (discount > grossAmount) {
