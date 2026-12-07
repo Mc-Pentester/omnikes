@@ -18,6 +18,13 @@ test("Tranzak payment creation keeps the API key server-side and sends the selec
       transaction_id: "1234567890123",
       amount: "3900.00",
       currency: "HTG",
+      conversion: {
+        original_amount: 30,
+        original_currency: "USD",
+        exchange_rate: 130,
+        charged_amount: 3900,
+        charged_currency: "HTG",
+      },
       status: "processing",
       payment_url: "https://pay.example.test/session",
     }), { status: 201 });
@@ -36,6 +43,8 @@ test("Tranzak payment creation keeps the API key server-side and sends the selec
     assert.equal(JSON.parse(String(capturedInit.body)).payment_method, "moncash");
     assert.equal(payment.currency, "HTG");
     assert.equal(payment.amount, "3900.00");
+    assert.equal(payment.conversion.original_amount, 30);
+    assert.equal(payment.conversion.exchange_rate, 130);
   } finally { globalThis.fetch = originalFetch; }
 });
 
