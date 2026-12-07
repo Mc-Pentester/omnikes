@@ -28,7 +28,7 @@ test("scheduled reconciliation verifies and settles a completed pending Tranzak 
         },
       }), { status: 200 });
     }
-    if (url.endsWith("/rest/v1/rpc/license_payment_apply_verified")) {
+    if (url.endsWith("/rest/v1/rpc/license_payment_recover_provider")) {
       calls.push("settle");
       const body = JSON.parse(String(init.body));
       assert.equal(body.p_reference, reference);
