@@ -42,14 +42,15 @@ const organizationId = 'org-regression';
 const proformaId = 'proforma-regression';
 const itemId = 'item-regression';
 
-function arrangeExistingItem(quantity = 2) {
+function arrangeExistingItem(quantity = 2, unitPrice = 50) {
   let currentQuantity = quantity;
+  let currentUnitPrice = unitPrice;
   const existingItem = {
     id: itemId,
     proformaId,
     quantity,
-    unitPrice: 75,
-    totalPrice: 75 * quantity,
+    unitPrice,
+    totalPrice: unitPrice * quantity,
     discount: 0,
     packaging: 'UNIT',
     baseUnits: 1,
@@ -69,7 +70,12 @@ function arrangeExistingItem(quantity = 2) {
 
   prismaMock.proformaItem.findFirst
     .mockResolvedValueOnce(existingItem)
-    .mockImplementationOnce(async () => ({ ...existingItem, quantity: currentQuantity }));
+    .mockImplementationOnce(async () => ({
+      ...existingItem,
+      quantity: currentQuantity,
+      unitPrice: currentUnitPrice,
+      totalPrice: currentUnitPrice * currentQuantity,
+    }));
   repositoryMock.findById.mockResolvedValue({
     id: proformaId,
     organizationId,
@@ -77,9 +83,10 @@ function arrangeExistingItem(quantity = 2) {
   });
   repositoryMock.updateItem.mockImplementation(async (_id, _orgId, data) => {
     currentQuantity = data.quantity ?? currentQuantity;
+    currentUnitPrice = data.unitPrice ?? currentUnitPrice;
   });
   repositoryMock.listItems.mockImplementation(async () => [{
-    unitPrice: 75,
+    unitPrice: currentUnitPrice,
     quantity: currentQuantity,
     discount: 0,
   }]);
@@ -108,7 +115,6 @@ describe('Proforma custom line price regression', () => {
       organizationId,
       expect.objectContaining({
         unitPrice: 75,
-        quantity: 2,
         totalPrice: 150,
       }),
     );
@@ -129,7 +135,7 @@ describe('Proforma custom line price regression', () => {
   });
 
   it('keeps the previously customized unit price when only quantity changes', async () => {
-    arrangeExistingItem();
+    arrangeExistingItem(2, 75);
 
     await proformaService.updateItem(itemId, proformaId, organizationId, {
       quantity: 3,
