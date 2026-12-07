@@ -295,7 +295,6 @@ export const saleItemSchema = z.object({
   saleId: z.string().cuid().optional(),
   variantId: z.string().cuid(),
   quantity: z.int().positive('Quantity must be positive'),
-  packaging: z.enum(['UNIT', 'PACK3', 'DOZEN', 'CASE']).default('UNIT'),
   unitPrice: z.number().finite().nonnegative('Unit price must be non-negative').max(MAX_MONEY_10_2).refine(hasAtMostTwoDecimalPlaces, 'Unit price must have at most 2 decimal places').optional(),
   totalPrice: z.number().finite().nonnegative('Total price must be non-negative').max(MAX_MONEY_12_2).refine(hasAtMostTwoDecimalPlaces, 'Total price must have at most 2 decimal places').optional(),
   discount: z.number().finite().nonnegative('Discount must be non-negative').max(MAX_MONEY_10_2).refine(hasAtMostTwoDecimalPlaces, 'Discount must have at most 2 decimal places').default(0),
