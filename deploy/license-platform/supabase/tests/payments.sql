@@ -18,6 +18,7 @@ declare
   v_candidate_count integer;
   v_renew_reference text := 'OKS-ci-renew-' || replace(gen_random_uuid()::text, '-', '');
   v_pending_reference text := 'OKS-ci-pending-' || replace(gen_random_uuid()::text, '-', '');
+  v_duplicate jsonb;
   v_unknown_reference text := 'OKS-ci-unknown-' || replace(gen_random_uuid()::text, '-', '');
 begin
   insert into public.license_organizations (organization_key, display_name)
@@ -104,6 +105,14 @@ begin
     'ci-operator@example.test', v_org, v_pending_reference,
     'OMNIKES_149', 'MONTHLY', 'natcash', 'CI Pending Customer', null
   );
+  v_duplicate := public.license_operator_create_payment_intent(
+    'ci-operator@example.test', v_org, 'OKS-ci-retry-' || replace(gen_random_uuid()::text, '-', ''),
+    'OMNIKES_149', 'MONTHLY', 'natcash', 'CI Pending Customer', null
+  );
+  if v_duplicate->>'existing' <> 'true' or v_duplicate->>'reference' <> v_pending_reference then
+    raise exception 'Retry created a duplicate payment intent instead of reusing the existing one';
+  end if;
+
   perform public.license_payment_attach_provider(
     v_pending_reference, 'ci-pending-tx-' || replace(gen_random_uuid()::text, '-', ''),
     'PROCESSING', 1948.70, 'HTG', 'https://pay.example.test/pending', null, null, '{}'::jsonb
