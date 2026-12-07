@@ -68,6 +68,7 @@ key and private signing key are never sent to the browser.
    - `supabase/migrations/20261201006000_enforce_subscription_plan_status_pairs.sql`
    - `supabase/migrations/20261201007000_operator_provisioning_api.sql`
    - `supabase/migrations/20261201008000_trial_duration_and_legacy_entitlements.sql`
+   - `supabase/migrations/20261205000000_hybrid_subscription_payments.sql`
 3. Keep the project URL and service-role key private. Never put the service-role key in the website or Windows client.
 4. Configure database backups/exports and test a restore before onboarding paying customers.
 
@@ -227,3 +228,85 @@ curl https://omnikes-license-api.omnikes.workers.dev/v1/public-key
 ```
 
 Copy the `publicKeySpki` response value into the GitHub Actions repository variable `OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI`. The endpoint never returns the private key, does not change or rotate it, and returns `LICENSE_PUBLIC_KEY_UNAVAILABLE` if derivation fails. Keep the same signing secret to preserve compatibility with previously issued licenses.
+
+
+## Hybrid subscriptions and multi-market payments
+
+The operator portal keeps the manual subscription controls and adds a payment-link
+workflow for an organization. The first payment adapter is Tranzak, which
+documents MonCash, NatCash and Visa/Mastercard through one server-side API.
+
+Operator endpoint:
+- `POST /operator/organizations/{id}/payments`: create a payment request for a plan and billing interval. The server calculates the price from the plan catalog; client-supplied amounts are never accepted.
+- `GET /checkout/{reference}`: public, high-entropy checkout link for the payer.
+- `GET /checkout/{reference}/status`: minimal payment status for the checkout page.
+- `POST /v1/payments/tranzak/webhook`: provider webhook. The Worker verifies the HMAC-SHA256 signature over the raw request body, retrieves the transaction again from Tranzak, then calls the idempotent settlement RPC.
+
+Plan prices are fixed server-side:
+- Essentiel: USD 14.99 monthly / USD 149 annually.
+- Professionnel: USD 24.99 monthly / USD 249 annually.
+- Entreprise: USD 29.99 monthly / USD 299 annually.
+
+For MonCash and NatCash, the request is denominated in USD and Tranzak returns
+the actual HTG amount after conversion. The checkout page displays the provider
+response amount/currency, not a locally cached exchange rate. For card payments,
+the Tranzak-hosted widget handles card entry; OmniKès does not receive or store
+card numbers or CVCs.
+
+### Required Worker secrets and provider setup
+
+Add these secrets only after a Tranzak merchant account and test keys have been
+issued. Never commit the values or paste them into source files:
+
+```sh
+npx wrangler secret put TRANZAK_API_KEY
+npx wrangler secret put TRANZAK_WEBHOOK_SECRET
+```
+
+Register this HTTPS webhook URL in the Tranzak developer dashboard:
+
+```text
+https://omnikes-license-api.omnikes.workers.dev/v1/payments/tranzak/webhook
+```
+
+If the Worker is served through a different production hostname, register that
+exact hostname instead. Set `PUBLIC_CHECKOUT_BASE_URL` to the public Worker
+origin if it differs from the request origin. The Worker Cron Trigger runs
+every 15 minutes and marks due TRIAL/ACTIVE/FREE periods as EXPIRED; the
+existing entitlement resolver then keeps historical read/export access.
+
+### Important billing boundaries
+
+- A subscription becomes active only after a verified provider status of
+  `completed`, matching the stored provider transaction ID, amount and currency.
+- Browser redirects and card-widget callbacks are not payment proof.
+- Duplicate webhooks are safe: the settlement RPC creates at most one
+  subscription per payment.
+- If the provider request times out during creation, the payment is marked
+  `CREATION_UNKNOWN`; do not retry by creating another payment. Reconcile it
+  against the provider using the unique reference first.
+- Renewal means a new subscription period is created automatically after a
+  separately confirmed payment. Recurring automatic card debits are **not**
+  enabled by this integration; that requires explicit recurring-payment
+  support and customer mandate from the provider.
+- Manual operator activation, extension, suspension, cancellation, free access
+  and activation-code issuance remain available.
+- The current integration does not send email reminders and does not
+  automatically issue a new activation code to a first-time installation.
+  Those are separate follow-up workflows.
+- Refund/dispute events are not yet wired to automatic subscription suspension;
+  they must remain an operator-reviewed exception until a clear policy is set.
+
+### Sandbox-first validation
+
+1. Apply the new licensing migration to the dedicated licensing Supabase
+   project only after the PR and SQL regression checks are green.
+2. Configure Tranzak test API/webhook secrets in Cloudflare Worker secrets.
+3. Register the webhook endpoint and run MonCash/NatCash/card sandbox flows.
+4. Verify failed payments never create a subscription, duplicate success
+   webhooks do not create duplicate periods, and expired periods downgrade to
+   read/export.
+5. Request live card approval and verify merchant settlement, fees, KYC,
+   refund/dispute handling and support terms before switching to live keys.
+
+Do not deploy live keys or apply the production migration as part of CI.
