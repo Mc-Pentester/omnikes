@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import worker from "../src/index.ts";
 
 const allowRateLimit = { limit: async () => ({ success: true }) };
@@ -139,14 +140,14 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
       }), { status: 200 });
     }
     if (url.endsWith("/auth/v1/user")) return userResponse();
-    if (url.endsWith("/rest/v1/auth/factors")) {
-      assert.equal(init?.method ?? "GET", "GET");
-      assert.equal(new Headers(init?.headers).get("apikey"), env.SUPABASE_PUBLISHABLE_KEY);
-      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer " + accessToken);
+    if (url.endsWith("/auth/v1/admin/users/operator-user-id/factors")) {
+      assert.equal(init?.method, "GET");
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test-service-role-key");
+      assert.equal(new Headers(init?.headers).get("apikey"), "test-service-role-key");
       return new Response(JSON.stringify([
-        { id: "11111111-1111-4111-8111-111111111111", factor_type: "totp", status: "verified", friendly_name: "OmniKes operator" },
-        { id: "33333333-3333-4333-8333-333333333333", factor_type: "totp", status: "unverified", friendly_name: "Pending device" },
-        { id: "44444444-4444-4444-8444-444444444444", factor_type: "phone", status: "verified", friendly_name: "Phone" },
+        { id: "11111111-1111-4111-8111-111111111111", factor_type: "totp", status: "verified" },
+        { id: "33333333-3333-4333-8333-333333333333", factor_type: "totp", status: "unverified" },
+        { id: "44444444-4444-4444-8444-444444444444", factor_type: "webauthn", status: "verified" },
       ]), { status: 200 });
     }
     throw new Error("Unexpected upstream request: " + url);
@@ -161,7 +162,10 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
     assert.equal(result.aal, "aal1");
     assert.equal(result.email, "operator@example.test");
     assert.equal(result.session.accessToken, accessToken);
-    assert.equal(result.factors.length, 1);
+    assert.deepEqual(result.factors, [{
+      id: "11111111-1111-4111-8111-111111111111",
+      friendlyName: "Authenticator",
+    }]);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -348,6 +352,52 @@ test("Worker origin is not implicitly trusted on public API routes", async () =>
   }), restrictedEnv);
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "ORIGIN_NOT_ALLOWED" });
+});
+
+
+test("password login reports missing Supabase auth configuration before contacting the provider", async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => { called = true; throw new Error("must not be called"); };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "operator@example.test", password: "test-password" }),
+    }), { ...env, SUPABASE_URL: "" });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "OPERATOR_AUTH_CONFIGURATION_MISSING" });
+    assert.equal(called, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("password login reports Supabase transport failures separately from bad credentials", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new TypeError("simulated upstream network failure"); };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "operator@example.test", password: "test-password" }),
+    }), env);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "OPERATOR_AUTH_PROVIDER_UNAVAILABLE" });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("public-key endpoint derives only the matching Ed25519 SPKI from the Worker signing key", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const privatePkcs8 = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  const expectedSpki = publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  const response = await worker.fetch(
+    new Request("https://licenses.example.test/v1/public-key"),
+    { ...env, LICENSE_ED25519_PRIVATE_KEY_PKCS8: privatePkcs8 },
+  );
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.publicKeySpki, expectedSpki);
+  assert.equal(result.algorithm, "Ed25519");
+  assert.equal(result.format, "DER-SPKI");
+  assert.equal(JSON.stringify(result).includes(privatePkcs8), false);
 });
 
 
