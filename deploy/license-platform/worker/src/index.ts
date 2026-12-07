@@ -56,6 +56,14 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function tranzakProviderMetadata(payment: { metadata?: unknown; conversion?: unknown }): JsonObject {
+  const metadata = isObject(payment.metadata) ? payment.metadata : {};
+  const conversion = isObject(payment.conversion) ? payment.conversion
+    : isObject(metadata.tranzak_conversion) ? metadata.tranzak_conversion
+    : isObject(metadata.conversion) ? metadata.conversion : null;
+  return { ...metadata, ...(conversion ? { conversion } : {}) };
+}
+
 function logSupabaseAuthFailure(stage: string, status: number, payload: unknown): void {
   const candidate = isObject(payload)
     ? (typeof payload.code === "string" ? payload.code
@@ -201,7 +209,7 @@ function knownError(message: string): string | null {
     "INVALID_INSTALLATION_QUERY", "INVALID_INSTALLATION_REQUEST", "OPERATOR_ID_REQUIRED",
     "INVALID_PAYMENT_REQUEST", "INVALID_PROVIDER_PAYMENT", "PAYMENT_NOT_FOUND",
     "PAYMENT_PROVIDER_MISMATCH", "PAYMENT_NOT_SETTLEABLE", "PAYMENT_ALREADY_INITIALIZED",
-    "INVALID_VERIFIED_PAYMENT",
+    "PAYMENT_AMOUNT_MISMATCH", "INVALID_VERIFIED_PAYMENT",
   ];
   return codes.find((code) => message.includes(code)) ?? null;
 }
@@ -232,7 +240,7 @@ export default {
                 p_checkout_url: recovered.payment_url ?? null,
                 p_client_secret: recovered.client_secret ?? null,
                 p_publishable_key: recovered.publishable_key ?? null,
-                p_provider_metadata: isObject(recovered.metadata) ? recovered.metadata : {},
+                p_provider_metadata: tranzakProviderMetadata(recovered),
               });
               continue;
             }
@@ -251,7 +259,7 @@ export default {
               p_checkout_url: verified.payment_url ?? null,
               p_client_secret: verified.client_secret ?? null,
               p_publishable_key: verified.publishable_key ?? null,
-              p_provider_metadata: isObject(verified.metadata) ? verified.metadata : {},
+              p_provider_metadata: tranzakProviderMetadata(verified),
             });
           } catch {
             // Keep reconciliation isolated: one provider/network error must not
@@ -799,7 +807,7 @@ export default {
           p_checkout_url: providerPayment.payment_url ?? null,
           p_client_secret: providerPayment.client_secret ?? null,
           p_publishable_key: providerPayment.publishable_key ?? null,
-          p_provider_metadata: { paymentIntentId: providerPayment.payment_intent_id ?? null },
+          p_provider_metadata: tranzakProviderMetadata(providerPayment),
         });
         const checkoutBase = (env.PUBLIC_CHECKOUT_BASE_URL || url.origin).replace(/\/$/, "");
         return json({
