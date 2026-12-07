@@ -214,3 +214,43 @@ revoke all on function public.license_payment_recover_provider(text,text,text,nu
   from public, anon, authenticated;
 grant execute on function public.license_payment_recover_provider(text,text,text,numeric,text,text,text,text,jsonb)
   to service_role;
+
+-- Definitive provider rejections are not ambiguous network outcomes and should
+-- be closed rather than retried as if a payment might already exist.
+create or replace function public.license_payment_mark_creation_failed(
+  p_reference text,
+  p_reason text default 'provider_rejected'
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_payment public.license_payments%rowtype;
+begin
+  select * into v_payment from public.license_payments
+   where reference = p_reference for update;
+  if not found then raise exception 'PAYMENT_NOT_FOUND' using errcode = 'P0001'; end if;
+
+  if v_payment.status in ('CREATING','CREATION_UNKNOWN') then
+    update public.license_payments
+       set status = 'FAILED',
+           provider_metadata = provider_metadata || jsonb_build_object(
+             'creationFailure', left(coalesce(p_reason, 'provider_rejected'), 80)
+           ),
+           updated_at = now()
+     where id = v_payment.id returning * into v_payment;
+    insert into public.license_events (organization_id, event_type, actor_type, actor_id, metadata)
+    values (v_payment.organization_id, 'PAYMENT_FAILED', 'SYSTEM', 'tranzak',
+      jsonb_build_object('paymentId', v_payment.id, 'reference', v_payment.reference,
+        'reason', left(coalesce(p_reason, 'provider_rejected'), 80)));
+  end if;
+
+  return jsonb_build_object('reference', v_payment.reference, 'status', v_payment.status);
+end;
+$$;
+
+revoke all on function public.license_payment_mark_creation_failed(text,text)
+  from public, anon, authenticated;
+grant execute on function public.license_payment_mark_creation_failed(text,text)
+  to service_role;
