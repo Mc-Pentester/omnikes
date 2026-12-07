@@ -193,4 +193,4 @@ begin
     raise exception 'Tranzak transaction was not attached to the timed-out payment';
   end if;
 end;
-$;
+$$;
