@@ -91,6 +91,10 @@ jobs:
       - name: Install project dependencies
         run: npm ci
 
+      - name: Validate central license platform build configuration
+        shell: powershell
+        run: node scripts/verify-license-platform-config.mjs --environment
+
       - name: Install Inno Setup
         shell: powershell
         run: choco install innosetup --yes --no-progress
@@ -98,6 +102,10 @@ jobs:
       - name: Build Windows offline installer
         shell: powershell
         run: npm run package:windows
+
+      - name: Verify generated central license platform configuration
+        shell: powershell
+        run: node scripts/verify-license-platform-config.mjs --file dist/windows/installer/license-platform-config.json
 
       - name: Verify Prisma packaging
         shell: powershell
