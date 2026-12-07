@@ -202,6 +202,18 @@ begin
     raise exception 'Unknown Tranzak create was not queued for reference lookup';
   end if;
 
+  -- The timeout-recovery path must enforce the same amount check as initial attachment.
+  begin
+    perform public.license_payment_recover_provider(
+      v_unknown_reference, 'ci-recovered-underpaid-' || replace(gen_random_uuid()::text, '-', ''),
+      'processing', 1, 'HTG', 'https://pay.example.test/recovered',
+      null, null, '{}'::jsonb
+    );
+    raise exception 'EXPECTED_PAYMENT_AMOUNT_MISMATCH_NOT_RAISED';
+  exception when others then
+    if sqlerrm <> 'PAYMENT_AMOUNT_MISMATCH' then raise; end if;
+  end;
+
   perform public.license_payment_recover_provider(
     v_unknown_reference, 'ci-recovered-tx-' || replace(gen_random_uuid()::text, '-', ''),
     'processing', 1949, 'HTG', 'https://pay.example.test/recovered',
