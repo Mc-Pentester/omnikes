@@ -8,6 +8,8 @@ interface ProformaItem {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  packaging?: string;
+  baseUnits?: number;
   variant?: { product?: { name: string } };
 }
 
@@ -152,14 +154,14 @@ export default function ProformaPrintPage() {
           <tr className="border-b-2 border-gray-900">
             <th className="py-2 text-left">Produit</th>
             <th className="py-2 text-right">Qté</th>
-            <th className="py-2 text-right">Prix unitaire</th>
+            <th className="py-2 text-right">Prix / conditionnement</th>
             <th className="py-2 text-right">Total</th>
           </tr>
         </thead>
         <tbody>
           {proforma.items.map((item) => (
             <tr key={item.id} className="border-b border-gray-200">
-              <td className="py-2">{item.variant?.product?.name || '-'}</td>
+              <td className="py-2">{item.variant?.product?.name || '-'}<div className="text-xs text-gray-600">{item.packaging === 'CASE' ? 'Caisse (' + (item.baseUnits || 1) + ' unités)' : item.packaging === 'DOZEN' ? 'Douzaine' : item.packaging === 'PACK3' ? 'Lot de 3' : 'Unité'}</div></td>
               <td className="py-2 text-right">{item.quantity}</td>
               <td className="py-2 text-right">{moneyWithCurrency(item.unitPrice)}</td>
               <td className="py-2 text-right">{moneyWithCurrency(item.totalPrice)}</td>
