@@ -56,12 +56,19 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function tranzakProviderMetadata(payment: { metadata?: unknown; conversion?: unknown }): JsonObject {
+function tranzakProviderMetadata(payment: { metadata?: unknown; conversion?: unknown; payment_intent_id?: unknown }): JsonObject {
   const metadata = isObject(payment.metadata) ? payment.metadata : {};
   const conversion = isObject(payment.conversion) ? payment.conversion
     : isObject(metadata.tranzak_conversion) ? metadata.tranzak_conversion
     : isObject(metadata.conversion) ? metadata.conversion : null;
-  return { ...metadata, ...(conversion ? { conversion } : {}) };
+  const paymentIntentId = typeof payment.payment_intent_id === "string"
+    ? payment.payment_intent_id
+    : typeof metadata.paymentIntentId === "string" ? metadata.paymentIntentId : null;
+  return {
+    ...metadata,
+    ...(paymentIntentId ? { paymentIntentId } : {}),
+    ...(conversion ? { conversion } : {}),
+  };
 }
 
 function logSupabaseAuthFailure(stage: string, status: number, payload: unknown): void {
