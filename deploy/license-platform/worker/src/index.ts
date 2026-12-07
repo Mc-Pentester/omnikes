@@ -242,13 +242,15 @@ export default {
               console.error("[payment-reconcile] provider identity mismatch", { reference: candidate.reference });
               continue;
             }
-            if (verified.status !== "completed" && verified.status !== "failed") continue;
-            await supabaseRpc(env, "license_payment_apply_verified", {
+            await supabaseRpc(env, "license_payment_recover_provider", {
               p_reference: verified.reference,
               p_transaction_id: verified.transaction_id,
               p_status: verified.status,
               p_amount: Number(verified.amount),
               p_currency: verified.currency,
+              p_checkout_url: verified.payment_url ?? null,
+              p_client_secret: verified.client_secret ?? null,
+              p_publishable_key: verified.publishable_key ?? null,
               p_provider_metadata: isObject(verified.metadata) ? verified.metadata : {},
             });
           } catch {
