@@ -51,14 +51,20 @@ export async function POST(
       return NextResponse.json({ error: 'Manager credentials are required to approve customer credit' }, { status: 400 });
     }
 
-    // Re-authenticate a second, distinct user at the point of approval.
-    // The cashier's session or legacy sale.credit permission can never approve itself.
+    // Re-authenticate the approver at the point of approval. A tenant ADMIN may
+    // approve their own request after entering their dedicated PIN/password; all
+    // other roles still require a different, authorized manager.
     const approver = await prisma.user.findFirst({
       where: { email: approverEmail, organizationId, isActive: true },
       select: { id: true },
     });
 
-    if (!approver || approver.id === user.id) {
+    if (!approver) {
+      return NextResponse.json({ error: 'Invalid manager approval credentials' }, { status: 403 });
+    }
+
+    const isSelfApproval = approver.id === user.id;
+    if (isSelfApproval && !(await roleRepository.hasRole(approver.id, 'ADMIN'))) {
       return NextResponse.json({ error: 'Invalid manager approval credentials' }, { status: 403 });
     }
 
