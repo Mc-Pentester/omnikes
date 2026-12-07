@@ -32,6 +32,8 @@ interface Proforma {
     quantity: number;
     unitPrice: number;
     totalPrice: number;
+    packaging?: string;
+    baseUnits?: number;
     variant?: {
       product?: { id: string; name: string };
     };
@@ -371,6 +373,7 @@ export default function ProformaDetailPage() {
                           <tr key={item.id}>
                             <td className="px-4 py-3 text-sm">
                               {item.variant?.product?.name || '-'}
+                              <div className="text-xs text-muted">{item.packaging === 'CASE' ? 'Caisse (' + (item.baseUnits || 1) + ' unités)' : item.packaging === 'DOZEN' ? 'Douzaine' : item.packaging === 'PACK3' ? 'Lot de 3' : 'Unité'}</div>
                             </td>
                             <td className="px-4 py-3 text-sm text-right">
                               {item.quantity}

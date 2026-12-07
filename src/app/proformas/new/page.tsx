@@ -24,6 +24,12 @@ interface ApiProductVariant {
   id: string;
   sku: string;
   price: number;
+  unitPrice?: number | null;
+  casePrice?: number | null;
+  dozenPrice?: number | null;
+  pack3Price?: number | null;
+  unitsPerCase?: number | null;
+  saleUnit?: string;
   cost?: number;
   barcode?: string;
   attributes?: unknown;
@@ -34,6 +40,12 @@ interface ProductVariant {
   id: string;
   sku: string;
   price: number;
+  unitPrice?: number | null;
+  casePrice?: number | null;
+  dozenPrice?: number | null;
+  pack3Price?: number | null;
+  unitsPerCase?: number | null;
+  saleUnit?: string;
   cost?: number;
   barcode?: string;
   attributes?: unknown;
@@ -44,9 +56,14 @@ interface ProductVariant {
   };
 }
 
+type ProformaPackaging = 'UNIT' | 'PACK3' | 'DOZEN' | 'CASE';
+
 interface ProformaItemDraft {
   variantId: string;
   quantity: number;
+  packaging: ProformaPackaging;
+  baseUnits: number;
+  unitPrice: number;
   variant: ProductVariant;
 }
 
@@ -75,6 +92,7 @@ export default function NewProformaPage() {
   });
   const [items, setItems] = useState<ProformaItemDraft[]>([]);
   const [selectedVariantId, setSelectedVariantId] = useState('');
+  const [selectedPackaging, setSelectedPackaging] = useState<ProformaPackaging>('UNIT');
   const [itemQuantity, setItemQuantity] = useState(1);
   const [taxEnabled, setTaxEnabled] = useState(false);
   const [taxRate, setTaxRate] = useState(0);
@@ -147,6 +165,12 @@ export default function NewProformaPage() {
                 id: v.id,
                 sku: v.sku,
                 price: v.price,
+                unitPrice: v.unitPrice,
+                casePrice: v.casePrice,
+                dozenPrice: v.dozenPrice,
+                pack3Price: v.pack3Price,
+                unitsPerCase: v.unitsPerCase,
+                saleUnit: v.saleUnit,
                 cost: v.cost,
                 barcode: v.barcode,
                 attributes: v.attributes,
@@ -182,9 +206,11 @@ export default function NewProformaPage() {
     try {
       const payload = {
         ...formData,
+        applyTax: taxEnabled,
         items: items.map(item => ({
           variantId: item.variantId,
           quantity: item.quantity,
+          packaging: item.packaging,
         })),
       };
 
@@ -245,47 +271,60 @@ export default function NewProformaPage() {
     }
   };
 
+  const selectedVariant = variants.find(v => v.id === selectedVariantId);
+  const packagingOptions = useMemo(() => {
+    if (!selectedVariant) return [];
+    const options: { value: ProformaPackaging; label: string; price: number; baseUnits: number }[] = [];
+    const unitPrice = Number(selectedVariant.unitPrice ?? selectedVariant.price);
+    if (Number.isFinite(unitPrice) && unitPrice >= 0) options.push({ value: 'UNIT', label: 'Unité', price: unitPrice, baseUnits: 1 });
+    if ((selectedVariant.saleUnit ?? 'UNIT') === 'UNIT') {
+      if (selectedVariant.pack3Price != null) options.push({ value: 'PACK3', label: 'Lot de 3', price: Number(selectedVariant.pack3Price), baseUnits: 3 });
+      if (selectedVariant.dozenPrice != null) options.push({ value: 'DOZEN', label: 'Douzaine', price: Number(selectedVariant.dozenPrice), baseUnits: 12 });
+      if (selectedVariant.casePrice != null && Number(selectedVariant.unitsPerCase ?? 0) > 0) options.push({ value: 'CASE', label: 'Caisse de ' + selectedVariant.unitsPerCase + ' unités', price: Number(selectedVariant.casePrice), baseUnits: Number(selectedVariant.unitsPerCase) });
+    }
+    return options;
+  }, [selectedVariant]);
+
+  const activePackaging = packagingOptions.some(option => option.value === selectedPackaging)
+    ? selectedPackaging
+    : (packagingOptions[0]?.value ?? 'UNIT');
+
   const handleAddItem = () => {
-    if (!selectedVariantId || itemQuantity <= 0) {
+    if (!selectedVariant || itemQuantity <= 0) {
       alert('Veuillez sélectionner un article et une quantité valide.');
       return;
     }
-
-    const variant = variants.find(v => v.id === selectedVariantId);
-    if (!variant) {
-      alert('Article introuvable.');
+    const option = packagingOptions.find(entry => entry.value === activePackaging);
+    if (!option) {
+      alert('Ce conditionnement ne possède pas de prix configuré pour cet article.');
       return;
     }
-
-    // Check if variant already exists in items
-    const existingItemIndex = items.findIndex(item => item.variantId === selectedVariantId);
+    const existingItemIndex = items.findIndex(item => item.variantId === selectedVariantId && item.packaging === activePackaging);
     if (existingItemIndex >= 0) {
-      // Update quantity
       const updatedItems = [...items];
-      updatedItems[existingItemIndex] = {
-        ...updatedItems[existingItemIndex],
-        quantity: updatedItems[existingItemIndex].quantity + itemQuantity,
-      };
+      updatedItems[existingItemIndex] = { ...updatedItems[existingItemIndex], quantity: updatedItems[existingItemIndex].quantity + itemQuantity };
       setItems(updatedItems);
     } else {
-      // Add new item
       setItems([...items, {
         variantId: selectedVariantId,
         quantity: itemQuantity,
-        variant,
+        packaging: activePackaging,
+        baseUnits: option.baseUnits,
+        unitPrice: option.price,
+        variant: selectedVariant,
       }]);
     }
-
     setSelectedVariantId('');
+    setSelectedPackaging('UNIT');
     setItemQuantity(1);
   };
 
-  const handleRemoveItem = (variantId: string) => {
-    setItems(items.filter(item => item.variantId !== variantId));
+  const handleRemoveItem = (variantId: string, packaging: ProformaPackaging) => {
+    setItems(items.filter(item => item.variantId !== variantId || item.packaging !== packaging));
   };
 
   const { subtotal, tax, total } = useMemo(() => {
-    const subtotal = items.reduce((sum, item) => sum + (Number(item.variant.price) * item.quantity), 0);
+    const subtotal = items.reduce((sum, item) => sum + (item.unitPrice * item.quantity), 0);
     const tax = taxEnabled ? subtotal * taxRate : 0;
     const total = subtotal + tax;
     return { subtotal, tax, total };
@@ -466,9 +505,17 @@ export default function NewProformaPage() {
                       <option value="">Sélectionner un article</option>
                       {variants.map((variant) => (
                         <option key={variant.id} value={variant.id}>
-                          {variant.product.name} - {variant.sku} - {Number(variant.price).toFixed(2)} HTG
+                          {variant.product.name} - {variant.sku} - {Number(variant.unitPrice ?? variant.price).toFixed(2)} HTG
                         </option>
                       ))}
+                    </select>
+                    <select
+                      value={activePackaging}
+                      onChange={(e) => setSelectedPackaging(e.target.value as ProformaPackaging)}
+                      disabled={!selectedVariant || packagingOptions.length === 0}
+                      className="px-3 py-2 border border-border-strong rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
+                    >
+                      {packagingOptions.map(option => <option key={option.value} value={option.value}>{option.label} — {option.price.toFixed(2)} HTG</option>)}
                     </select>
                     <input
                       type="number"
@@ -492,17 +539,17 @@ export default function NewProformaPage() {
                       <h3 className="text-sm font-medium text-foreground mb-3">Articles ajoutés</h3>
                       <div className="space-y-2">
                         {items.map((item) => (
-                          <div key={item.variantId} className="flex items-center justify-between bg-surface p-2 rounded border border-border">
+                          <div key={item.variantId + '-' + item.packaging} className="flex items-center justify-between bg-surface p-2 rounded border border-border">
                             <div>
                               <div className="font-medium text-sm">{item.variant.product.name}</div>
                               <div className="text-xs text-muted">{item.variant.sku}</div>
-                              <div className="text-xs text-muted">{item.quantity} × {Number(item.variant.price).toFixed(2)} HTG</div>
+                              <div className="text-xs text-muted">{item.quantity} × {item.unitPrice.toFixed(2)} HTG / {item.packaging === 'CASE' ? 'caisse (' + item.baseUnits + ' unités)' : item.packaging === 'DOZEN' ? 'douzaine' : item.packaging === 'PACK3' ? 'lot de 3' : 'unité'}</div>
                             </div>
                             <Button
                               type="button"
                               variant="outline"
                               size="sm"
-                              onClick={() => handleRemoveItem(item.variantId)}
+                              onClick={() => handleRemoveItem(item.variantId, item.packaging)}
                               disabled={loading}
                             >
                               Supprimer
@@ -532,6 +579,16 @@ export default function NewProformaPage() {
                   )}
                 </div>
               </div>
+
+              {taxRate > 0 && (
+                <div className="rounded-md border border-border p-3">
+                  <label className="flex items-center gap-3 text-sm font-medium text-foreground">
+                    <input type="checkbox" checked={taxEnabled} onChange={(e) => setTaxEnabled(e.target.checked)} />
+                    Appliquer la taxe ({(taxRate * 100).toFixed(2)}%)
+                  </label>
+                  <p className="mt-1 text-xs text-muted">Vous pouvez activer ou désactiver la taxe pour cette proforma sans modifier les paramètres fiscaux de l&apos;organisation.</p>
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium text-foreground mb-2">

@@ -122,8 +122,21 @@ export class ProformaService {
             throw new Error('Product variant not found or access denied');
           }
 
-          // Use server-side price
-          const serverPrice = roundMoney(Number(variant.price));
+          // Re-derive the selected packaging price from the trusted product record.
+          const packaging = item.packaging ?? 'UNIT';
+          if (packaging !== 'UNIT' && (variant.saleUnit ?? 'UNIT') !== 'UNIT') {
+            throw new Error('Packaging sales are only available for count-based products');
+          }
+          const baseUnits = packaging === 'CASE' ? Number(variant.unitsPerCase ?? 0)
+            : packaging === 'DOZEN' ? 12 : packaging === 'PACK3' ? 3 : 1;
+          const configuredPrice = packaging === 'CASE' ? variant.casePrice
+            : packaging === 'DOZEN' ? variant.dozenPrice
+            : packaging === 'PACK3' ? variant.pack3Price
+            : variant.unitPrice ?? variant.price;
+          if (!Number.isInteger(baseUnits) || baseUnits < 1 || configuredPrice == null || Number(configuredPrice) < 0) {
+            throw new Error('Selected packaging is not configured for ' + variant.sku);
+          }
+          const serverPrice = roundMoney(Number(configuredPrice));
           const totalPrice = roundMoney(serverPrice * item.quantity);
 
           await tx.proformaItem.create({
@@ -133,6 +146,8 @@ export class ProformaService {
               quantity: item.quantity,
               unitPrice: serverPrice,
               totalPrice,
+              packaging,
+              baseUnits,
               discount: 0,
             },
           });
@@ -317,8 +332,21 @@ export class ProformaService {
       throw new Error('Quantity must be greater than 0');
     }
 
-    // INVARIANT: Use server-side price, do not trust client
-    const serverPrice = roundMoney(Number(variant.price));
+    // INVARIANT: derive the price from the trusted variant and selected packaging.
+    const packaging = validatedData.packaging ?? 'UNIT';
+    if (packaging !== 'UNIT' && (variant.saleUnit ?? 'UNIT') !== 'UNIT') {
+      throw new Error('Packaging sales are only available for count-based products');
+    }
+    const baseUnits = packaging === 'CASE' ? Number(variant.unitsPerCase ?? 0)
+      : packaging === 'DOZEN' ? 12 : packaging === 'PACK3' ? 3 : 1;
+    const configuredPrice = packaging === 'CASE' ? variant.casePrice
+      : packaging === 'DOZEN' ? variant.dozenPrice
+      : packaging === 'PACK3' ? variant.pack3Price
+      : variant.unitPrice ?? variant.price;
+    if (!Number.isInteger(baseUnits) || baseUnits < 1 || configuredPrice == null || Number(configuredPrice) < 0) {
+      throw new Error('Selected packaging is not configured for ' + variant.sku);
+    }
+    const serverPrice = roundMoney(Number(configuredPrice));
     const quantity = validatedData.quantity;
     const discount = roundMoney(validatedData.discount || 0);
 
@@ -336,6 +364,8 @@ export class ProformaService {
 
     const item = await proformaRepository.createItem({
       ...validatedData,
+      packaging,
+      baseUnits,
       unitPrice: serverPrice, // Use server-side price
       totalPrice,
       proforma: {
@@ -391,7 +421,20 @@ export class ProformaService {
       throw new Error('Quantity must be greater than 0');
     }
 
-    const unitPrice = roundMoney(Number(item.variant.price));
+    const packaging = validatedData.packaging ?? item.packaging ?? 'UNIT';
+    if (packaging !== 'UNIT' && (item.variant.saleUnit ?? 'UNIT') !== 'UNIT') {
+      throw new Error('Packaging sales are only available for count-based products');
+    }
+    const baseUnits = packaging === 'CASE' ? Number(item.variant.unitsPerCase ?? 0)
+      : packaging === 'DOZEN' ? 12 : packaging === 'PACK3' ? 3 : 1;
+    const configuredPrice = packaging === 'CASE' ? item.variant.casePrice
+      : packaging === 'DOZEN' ? item.variant.dozenPrice
+      : packaging === 'PACK3' ? item.variant.pack3Price
+      : item.variant.unitPrice ?? item.variant.price;
+    if (!Number.isInteger(baseUnits) || baseUnits < 1 || configuredPrice == null || Number(configuredPrice) < 0) {
+      throw new Error('Selected packaging is not configured for ' + item.variant.sku);
+    }
+    const unitPrice = roundMoney(Number(configuredPrice));
     const discount = roundMoney(validatedData.discount ?? Number(item.discount));
     const grossAmount = unitPrice * quantity;
     if (discount > grossAmount) {
@@ -405,6 +448,8 @@ export class ProformaService {
 
     await proformaRepository.updateItem(itemId, organizationId, {
       ...validatedData,
+      packaging,
+      baseUnits,
       unitPrice,
       totalPrice,
     } as Prisma.ProformaItemUpdateInput);
@@ -711,6 +756,8 @@ export class ProformaService {
             unitPrice: item.unitPrice,
             totalPrice: item.totalPrice,
             discount: item.discount,
+            packaging: item.packaging,
+            baseUnits: item.baseUnits,
           },
         });
       }
