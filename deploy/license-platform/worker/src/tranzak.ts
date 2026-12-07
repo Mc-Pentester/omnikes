@@ -42,7 +42,7 @@ async function request<T>(apiKey: string, path: string, init: RequestInit = {}):
   if (!response.ok) {
     const message = isRecord(payload) && typeof payload.message === "string"
       ? payload.message : "PAYMENT_PROVIDER_UNAVAILABLE";
-    throw new Error(response.status === 429 ? "PAYMENT_PROVIDER_RATE_LIMITED" : message);
+    throw new Error(response.status === 404 ? "PAYMENT_PROVIDER_NOT_FOUND" : response.status === 429 ? "PAYMENT_PROVIDER_RATE_LIMITED" : message);
   }
   return payload as T;
 }
@@ -74,11 +74,7 @@ export async function createTranzakPayment(
   return payload as TranzakPayment;
 }
 
-export async function retrieveTranzakPayment(
-  apiKey: string,
-  transactionId: string,
-): Promise<TranzakPayment> {
-  const payload = await request<unknown>(apiKey, "/payments/" + encodeURIComponent(transactionId));
+function parseRetrievedPayment(payload: unknown): TranzakPayment {
   if (!isRecord(payload) || payload.success !== true || !isRecord(payload.data)) {
     throw new Error("PAYMENT_PROVIDER_INVALID_RESPONSE");
   }
@@ -91,6 +87,27 @@ export async function retrieveTranzakPayment(
     throw new Error("PAYMENT_PROVIDER_INVALID_RESPONSE");
   }
   return data as unknown as TranzakPayment;
+}
+
+export async function retrieveTranzakPayment(
+  apiKey: string,
+  transactionId: string,
+): Promise<TranzakPayment> {
+  const payload = await request<unknown>(apiKey, "/payments/" + encodeURIComponent(transactionId));
+  return parseRetrievedPayment(payload);
+}
+
+/**
+ * Recover a POST /payments request whose response was lost.
+ * Tranzak explicitly recommends looking up the merchant reference before retrying:
+ * its reference field is not an idempotency key and duplicate POSTs can charge twice.
+ */
+export async function retrieveTranzakPaymentByReference(
+  apiKey: string,
+  reference: string,
+): Promise<TranzakPayment> {
+  const payload = await request<unknown>(apiKey, "/payments/reference/" + encodeURIComponent(reference));
+  return parseRetrievedPayment(payload);
 }
 
 export async function verifyTranzakSignature(
