@@ -1,7 +1,7 @@
 import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements.ts";
 import { renderOperatorPortal } from "./operator-portal.ts";
 import { authRequest, getAal, readBearer, readSession, verifyOperator } from "./operator-auth.ts";
-import { createTranzakPayment, retrieveTranzakPayment, verifyTranzakSignature } from "./tranzak.ts";
+import { createTranzakPayment, retrieveTranzakPayment, retrieveTranzakPaymentByReference, verifyTranzakSignature } from "./tranzak.ts";
 
 interface RateLimitBinding {
   limit(options: { key: string; delta?: number }): Promise<{ success: boolean }>;
@@ -215,6 +215,27 @@ export default {
         );
         for (const candidate of candidates) {
           try {
+            // A timeout may have happened after Tranzak accepted POST /payments.
+            // In that case we have only our merchant reference, not its transaction ID.
+            if (!candidate.transaction_id) {
+              const recovered = await retrieveTranzakPaymentByReference(env.TRANZAK_API_KEY, candidate.reference);
+              if (recovered.reference !== candidate.reference || !recovered.transaction_id) {
+                console.error("[payment-reconcile] provider reference mismatch", { reference: candidate.reference });
+                continue;
+              }
+              await supabaseRpc(env, "license_payment_recover_provider", {
+                p_reference: candidate.reference,
+                p_transaction_id: recovered.transaction_id,
+                p_status: recovered.status,
+                p_amount: Number(recovered.amount),
+                p_currency: recovered.currency,
+                p_checkout_url: recovered.payment_url ?? null,
+                p_client_secret: recovered.client_secret ?? null,
+                p_publishable_key: recovered.publishable_key ?? null,
+                p_provider_metadata: isObject(recovered.metadata) ? recovered.metadata : {},
+              });
+              continue;
+            }
             const verified = await retrieveTranzakPayment(env.TRANZAK_API_KEY, candidate.transaction_id);
             if (verified.reference !== candidate.reference ||
                 verified.transaction_id !== candidate.transaction_id) {
@@ -484,21 +505,15 @@ export default {
         if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 403, allowedOrigin);
         // Supabase exposes the enrolled MFA factor list through PostgREST,
         // not GET /auth/v1/factors (which returns 405 on Auth).
-        const factorResponse = await fetch(
-          env.SUPABASE_URL.replace(/\/$/, "") +
-            "/rest/v1/auth/factors?select=id,factor_type,status,friendly_name",
-          {
-            method: "GET",
-            headers: {
-              apikey: env.SUPABASE_PUBLISHABLE_KEY,
-              authorization: "Bearer " + String(payload.accessToken),
-              accept: "application/json",
-            },
-          },
-        );
-        const factorData: unknown = await factorResponse.json().catch(() => null);
-        if (!factorResponse.ok || !Array.isArray(factorData)) {
-          logSupabaseAuthFailure("list_mfa_factors", factorResponse.status, factorData);
+        // Supabase MFA factors belong to the Auth API, not PostgREST.
+        // GET /auth/v1/factors is the same endpoint used by auth.mfa.listFactors().
+        const factorResponse = await authRequest(env, "factors", { method: "GET" }, String(payload.accessToken));
+        const factorPayload: unknown = await factorResponse.json().catch(() => null);
+        const factorData = Array.isArray(factorPayload) ? factorPayload
+          : isObject(factorPayload) && Array.isArray(factorPayload.factors) ? factorPayload.factors
+          : null;
+        if (!factorResponse.ok || !factorData) {
+          logSupabaseAuthFailure("list_mfa_factors", factorResponse.status, factorPayload);
           return json({ error: "OPERATOR_MFA_FACTORS_UNAVAILABLE" }, 503, allowedOrigin);
         }
         const totpFactors = factorData.filter((factor): factor is JsonObject =>
