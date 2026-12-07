@@ -24,6 +24,20 @@ export type TranzakPayment = {
 
 const API_BASE = "https://api.tranzak.co/api/gateway/v1";
 
+export class TranzakApiError extends Error {
+  constructor(readonly status: number, readonly providerCode: string) {
+    super("TRANZAK_" + providerCode.toUpperCase());
+    this.name = "TranzakApiError";
+  }
+}
+
+/** A network failure or provider 5xx may occur after a payment was accepted. */
+export function isTranzakCreationUncertain(error: unknown): boolean {
+  if (!(error instanceof TranzakApiError)) return true;
+  return error.status >= 500 && error.providerCode !== "provider_unavailable";
+}
+
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -40,9 +54,9 @@ async function request<T>(apiKey: string, path: string, init: RequestInit = {}):
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = isRecord(payload) && typeof payload.message === "string"
-      ? payload.message : "PAYMENT_PROVIDER_UNAVAILABLE";
-    throw new Error(response.status === 404 ? "PAYMENT_PROVIDER_NOT_FOUND" : response.status === 429 ? "PAYMENT_PROVIDER_RATE_LIMITED" : message);
+    const providerCode = isRecord(payload) && typeof payload.error === "string"
+      ? payload.error : response.status === 404 ? "transaction_not_found" : "provider_error";
+    throw new TranzakApiError(response.status, providerCode);
   }
   return payload as T;
 }
