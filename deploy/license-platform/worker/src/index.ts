@@ -505,11 +505,19 @@ export default {
         if (!response.ok || !payload) return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
         const user = await verifyOperator(env, String(payload.accessToken), false);
         if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 403, allowedOrigin);
-        // Supabase exposes the enrolled MFA factor list through PostgREST,
-        // not GET /auth/v1/factors (which returns 405 on Auth).
-        // Supabase MFA factors belong to the Auth API, not PostgREST.
-        // GET /auth/v1/factors is the same endpoint used by auth.mfa.listFactors().
-        const factorResponse = await authRequest(env, "factors", { method: "GET" }, String(payload.accessToken));
+        // Supabase documents factor listing through PostgREST:
+        // GET /rest/v1/auth/factors. The Auth API's /factors route is POST-only.
+        const factorResponse = await fetch(
+          env.SUPABASE_URL.replace(/\\/$/, "") + "/rest/v1/auth/factors",
+          {
+            method: "GET",
+            headers: {
+              apikey: env.SUPABASE_PUBLISHABLE_KEY,
+              authorization: "Bearer " + String(payload.accessToken),
+              accept: "application/json",
+            },
+          },
+        );
         const factorPayload: unknown = await factorResponse.json().catch(() => null);
         const factorData = Array.isArray(factorPayload) ? factorPayload
           : isObject(factorPayload) && Array.isArray(factorPayload.factors) ? factorPayload.factors
