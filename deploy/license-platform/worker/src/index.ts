@@ -313,7 +313,7 @@ export default {
         let factorResponse: Response;
         try {
           factorResponse = await fetch(
-            env.SUPABASE_URL.replace(/\\/$/, "") + "/rest/v1/auth/factors",
+            env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/auth/factors",
             {
               method: "GET",
               headers: {
