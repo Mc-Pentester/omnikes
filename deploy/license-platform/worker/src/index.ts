@@ -96,6 +96,36 @@ const fromB64 = (value: string) => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 };
 
+let cachedPublicKeySpki: string | null = null;
+
+async function getLicensePublicKeySpki(env: Env): Promise<string> {
+  if (cachedPublicKeySpki) return cachedPublicKeySpki;
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    fromB64(env.LICENSE_ED25519_PRIVATE_KEY_PKCS8),
+    { name: "Ed25519" },
+    true,
+    ["sign"],
+  );
+  const privateJwk = await crypto.subtle.exportKey("jwk", privateKey) as JsonWebKey;
+  if (privateJwk.kty !== "OKP" || privateJwk.crv !== "Ed25519" ||
+      typeof privateJwk.x !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(privateJwk.x)) {
+    throw new Error("LICENSE_PUBLIC_KEY_DERIVATION_FAILED");
+  }
+  const publicKey = await crypto.subtle.importKey(
+    "jwk",
+    { kty: "OKP", crv: "Ed25519", x: privateJwk.x, ext: true, key_ops: ["verify"] },
+    { name: "Ed25519" },
+    true,
+    ["verify"],
+  );
+  const spkiBuffer = await crypto.subtle.exportKey("spki", publicKey) as ArrayBuffer;
+  const spki = new Uint8Array(spkiBuffer);
+  if (spki.length !== 44) throw new Error("LICENSE_PUBLIC_KEY_DERIVATION_FAILED");
+  cachedPublicKeySpki = btoa(String.fromCharCode(...spki));
+  return cachedPublicKeySpki;
+}
+
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -306,6 +336,15 @@ export default {
     try {
       if (request.method === "GET" && url.pathname === "/health") {
         return json({ status: "ok", service: "omnikes-license-api" }, 200, allowedOrigin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/v1/public-key") {
+        try {
+          const publicKeySpki = await getLicensePublicKeySpki(env);
+          return json({ publicKeySpki, algorithm: "Ed25519", format: "DER-SPKI" }, 200, allowedOrigin);
+        } catch {
+          return json({ error: "LICENSE_PUBLIC_KEY_UNAVAILABLE" }, 503, allowedOrigin);
+        }
       }
 
       if (request.method === "POST" && url.pathname === "/v1/payments/tranzak/webhook") {
@@ -528,33 +567,47 @@ export default {
         if (email.length < 3 || email.length > 254 || password.length < 1 || password.length > 1024) {
           return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
         }
-        const response = await authRequest(env, "token?grant_type=password", {
-          method: "POST", body: JSON.stringify({ email, password }),
-        });
+        if (!env.SUPABASE_URL?.trim() || !env.SUPABASE_PUBLISHABLE_KEY?.trim()) {
+          return json({ error: "OPERATOR_AUTH_CONFIGURATION_MISSING" }, 503, allowedOrigin);
+        }
+        let response: Response;
+        try {
+          response = await authRequest(env, "token?grant_type=password", {
+            method: "POST", body: JSON.stringify({ email, password }),
+          });
+        } catch {
+          // Keep transport/configuration failures distinct from bad credentials.
+          return json({ error: "OPERATOR_AUTH_PROVIDER_UNAVAILABLE" }, 503, allowedOrigin);
+        }
         const session: unknown = await response.json().catch(() => null);
         const payload = readSession(session);
         if (!response.ok || !payload) return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
         const user = await verifyOperator(env, String(payload.accessToken), false);
         if (!user) return json({ error: "OPERATOR_ACCESS_DENIED" }, 403, allowedOrigin);
-        // Supabase documents factor listing through PostgREST:
-        // GET /rest/v1/auth/factors. The Auth API's /factors route is POST-only.
-        const factorResponse = await fetch(
-          env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/auth/factors",
-          {
-            method: "GET",
-            headers: {
-              apikey: env.SUPABASE_PUBLISHABLE_KEY,
-              authorization: "Bearer " + String(payload.accessToken),
-              accept: "application/json",
+        // List factors through the Auth Admin API. The Auth schema is not
+        // guaranteed to be exposed through PostgREST on every Supabase project.
+        let factorResponse: Response;
+        try {
+          factorResponse = await fetch(
+            env.SUPABASE_URL.replace(/\/$/, "") +
+              "/auth/v1/admin/users/" + encodeURIComponent(user.id) + "/factors",
+            {
+              method: "GET",
+              headers: {
+                apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+                authorization: "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY,
+                accept: "application/json",
+              },
             },
-          },
-        );
+          );
+        } catch {
+          return json({ error: "OPERATOR_MFA_FACTORS_UNAVAILABLE" }, 503, allowedOrigin);
+        }
         const factorPayload: unknown = await factorResponse.json().catch(() => null);
         const factorData = Array.isArray(factorPayload) ? factorPayload
           : isObject(factorPayload) && Array.isArray(factorPayload.factors) ? factorPayload.factors
           : null;
         if (!factorResponse.ok || !factorData) {
-          logSupabaseAuthFailure("list_mfa_factors", factorResponse.status, factorPayload);
           return json({ error: "OPERATOR_MFA_FACTORS_UNAVAILABLE" }, 503, allowedOrigin);
         }
         const totpFactors = factorData.filter((factor): factor is JsonObject =>
