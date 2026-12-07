@@ -116,7 +116,7 @@ begin
       from public.license_payments p
      where (
        (p.status in ('PENDING','PROCESSING') and p.provider_transaction_id is not null)
-       or (p.status in ('CREATING','CREATION_UNKNOWN') and p.provider_transaction_id is null)
+       or (p.status = 'CREATION_UNKNOWN')
      )
        and p.updated_at <= now() - interval '10 minutes'
      order by p.updated_at asc, p.created_at asc
@@ -155,7 +155,6 @@ as $$
 declare
   v_payment public.license_payments%rowtype;
   v_provider_status text := lower(coalesce(p_status, ''));
-  v_local_status text;
   v_result jsonb;
 begin
   if p_reference is null or p_transaction_id is null or length(p_transaction_id) < 6
@@ -169,31 +168,26 @@ begin
    where reference = p_reference for update;
   if not found then raise exception 'PAYMENT_NOT_FOUND' using errcode = 'P0001'; end if;
 
-  if v_payment.provider_transaction_id is not null then
-    if v_payment.provider_transaction_id <> p_transaction_id then
-      raise exception 'PAYMENT_PROVIDER_MISMATCH' using errcode = 'P0001';
-    end if;
-    return jsonb_build_object('reference', p_reference, 'status', v_payment.status);
+  if v_payment.provider_transaction_id is not null
+     and v_payment.provider_transaction_id <> p_transaction_id then
+    raise exception 'PAYMENT_PROVIDER_MISMATCH' using errcode = 'P0001';
   end if;
 
-  if v_payment.status <> 'CREATION_UNKNOWN' then
+  if v_payment.status not in ('CREATION_UNKNOWN','PENDING','PROCESSING') then
     raise exception 'PAYMENT_NOT_SETTLEABLE' using errcode = 'P0001';
   end if;
 
-  -- Store the recovered provider transaction before attempting settlement.
-  -- Terminal statuses are first attached as PROCESSING so the common verified
-  -- settlement function can validate amount/currency and remain idempotent.
-  v_local_status := case when v_provider_status in ('completed','failed')
-    then 'PROCESSING' else 'PROCESSING' end;
+  -- Persist the provider's current details for both recovered unknown creates
+  -- and ordinary pending transactions; terminal statuses settle below.
   update public.license_payments
      set provider_transaction_id = p_transaction_id,
-         status = v_local_status,
+         status = 'PROCESSING',
          charged_amount = p_amount,
          charged_currency = p_currency,
-         checkout_url = p_checkout_url,
-         client_secret = p_client_secret,
-         publishable_key = p_publishable_key,
-         provider_metadata = coalesce(p_provider_metadata, '{}'::jsonb),
+         checkout_url = coalesce(p_checkout_url, checkout_url),
+         client_secret = coalesce(p_client_secret, client_secret),
+         publishable_key = coalesce(p_publishable_key, publishable_key),
+         provider_metadata = coalesce(p_provider_metadata, provider_metadata),
          updated_at = now()
    where id = v_payment.id;
 
