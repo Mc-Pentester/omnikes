@@ -208,6 +208,38 @@ function knownError(message: string): string | null {
 
 export default {
   async scheduled(_controller: unknown, env: Env, _ctx: unknown): Promise<void> {
+    if (env.TRANZAK_API_KEY) {
+      try {
+        const candidates = await supabaseRpc<Array<{ reference: string; transaction_id: string }>>(
+          env, "license_payment_list_reconciliation_candidates", { p_limit: 50 },
+        );
+        for (const candidate of candidates) {
+          try {
+            const verified = await retrieveTranzakPayment(env.TRANZAK_API_KEY, candidate.transaction_id);
+            if (verified.reference !== candidate.reference ||
+                verified.transaction_id !== candidate.transaction_id) {
+              console.error("[payment-reconcile] provider identity mismatch", { reference: candidate.reference });
+              continue;
+            }
+            if (verified.status !== "completed" && verified.status !== "failed") continue;
+            await supabaseRpc(env, "license_payment_apply_verified", {
+              p_reference: verified.reference,
+              p_transaction_id: verified.transaction_id,
+              p_status: verified.status,
+              p_amount: Number(verified.amount),
+              p_currency: verified.currency,
+              p_provider_metadata: isObject(verified.metadata) ? verified.metadata : {},
+            });
+          } catch {
+            // Keep reconciliation isolated: one provider/network error must not
+            // prevent other pending payments or subscription expiry from running.
+            console.error("[payment-reconcile] payment lookup failed", { reference: candidate.reference });
+          }
+        }
+      } catch {
+        console.error("[payment-reconcile] candidate lookup failed");
+      }
+    }
     await supabaseRpc(env, "license_expire_due_subscriptions", {});
   },
 
