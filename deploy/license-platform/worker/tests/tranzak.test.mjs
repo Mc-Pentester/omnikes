@@ -72,3 +72,45 @@ test("Tranzak webhook signature accepts the exact raw body and rejects tampering
   assert.equal(await verifyTranzakSignature(changed.buffer, signature, secret), false);
   assert.equal(await verifyTranzakSignature(raw.buffer, "invalid", secret), false);
 });
+
+test("Tranzak payment can be recovered by the original merchant reference", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedUrl = "";
+  globalThis.fetch = async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({
+      success: true,
+      data: {
+        transaction_id: "17843268616389",
+        amount: "149.00",
+        currency: "USD",
+        status: "processing",
+        reference: "OKS-timeout-recovery-001",
+        payment_method: "moncash",
+        payment_url: "https://pay.example.test/session",
+      },
+    }), { status: 200 });
+  };
+  try {
+    const { retrieveTranzakPaymentByReference } = await import("../src/tranzak.ts");
+    const payment = await retrieveTranzakPaymentByReference("tk_test_secret", "OKS-timeout-recovery-001");
+    assert.equal(requestedUrl, "https://api.tranzak.co/api/gateway/v1/payments/reference/OKS-timeout-recovery-001");
+    assert.equal(payment.transaction_id, "17843268616389");
+    assert.equal(payment.reference, "OKS-timeout-recovery-001");
+    assert.equal(payment.payment_url, "https://pay.example.test/session");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Tranzak reference lookup reports a safe not-found result", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    success: false, error: "transaction_not_found", message: "Not found",
+  }), { status: 404 });
+  try {
+    const { retrieveTranzakPaymentByReference } = await import("../src/tranzak.ts");
+    await assert.rejects(
+      () => retrieveTranzakPaymentByReference("tk_test_secret", "OKS-timeout-recovery-002"),
+      /PAYMENT_PROVIDER_NOT_FOUND/,
+    );
+  } finally { globalThis.fetch = originalFetch; }
+});
