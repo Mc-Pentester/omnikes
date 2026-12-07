@@ -271,9 +271,14 @@ https://omnikes-license-api.omnikes.workers.dev/v1/payments/tranzak/webhook
 
 If the Worker is served through a different production hostname, register that
 exact hostname instead. Set `PUBLIC_CHECKOUT_BASE_URL` to the public Worker
-origin if it differs from the request origin. The Worker Cron Trigger runs
-every 15 minutes and marks due TRIAL/ACTIVE/FREE periods as EXPIRED; the
-existing entitlement resolver then keeps historical read/export access.
+origin if it differs from the request origin. The Worker Cron Trigger runs every 15 minutes. It refreshes pending Tranzak
+transactions through the provider's `POST /payments/{id}/verify` endpoint,
+then retrieves the transaction again and reconciles only the provider-confirmed
+status and charged amount/currency. This is important for **MonCash sandbox**:
+Tranzak's sandbox does not send a webhook for MonCash, so a successful test
+payment is reconciled by the next scheduled run (up to 15 minutes later).
+The Cron also marks due TRIAL/ACTIVE/FREE periods as EXPIRED; the existing
+entitlement resolver then keeps historical read/export access.
 
 ### Important billing boundaries
 
@@ -303,9 +308,11 @@ existing entitlement resolver then keeps historical read/export access.
    project only after the PR and SQL regression checks are green.
 2. Configure Tranzak test API/webhook secrets in Cloudflare Worker secrets.
 3. Register the webhook endpoint and run MonCash/NatCash/card sandbox flows.
+   MonCash sandbox completion is reconciled by the 15-minute Cron verification;
+   NatCash and card sandbox flows can also complete through their signed webhook.
 4. Verify failed payments never create a subscription, duplicate success
-   webhooks do not create duplicate periods, and expired periods downgrade to
-   read/export.
+   webhooks do not create duplicate periods, MonCash is reconciled without a
+   webhook, and expired periods downgrade to read/export.
 5. Request live card approval and verify merchant settlement, fees, KYC,
    refund/dispute handling and support terms before switching to live keys.
 
