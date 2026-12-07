@@ -17,6 +17,7 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
   let customerA: { id: string } | undefined;
   let temporaryCustomerA = false;
   let scopedUser: { id: string; email: string } | undefined;
+  let adminUser: { id: string; email: string } | undefined;
   let managerUser: { id: string; email: string } | undefined;
   let scopedRole: { id: string } | undefined;
   let managerRole: { id: string } | undefined;
@@ -27,6 +28,7 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
   let sameStoreSaleId: string;
   let crossStoreSaleId: string;
   let pinSaleId: string;
+  let adminSelfApprovalSaleId: string;
   const managerTestPin = ['7', '3', '9', '1', '8', '4'].join('');
 
   beforeAll(async () => {
@@ -157,6 +159,26 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
       data: { creditPinHash: await bcrypt.hash(managerTestPin, 12) },
     });
 
+    const tenantAdminRole = await prisma.role.findFirstOrThrow({
+      where: { organizationId: orgA!.id, name: 'ADMIN', isGlobal: true, storeId: null },
+      select: { id: true },
+    });
+    adminUser = await prisma.user.create({
+      data: {
+        organizationId: orgA!.id,
+        email: `p0-24-f2-d-admin-${suffix}@omnikes.test`,
+        name: 'P0-24-F.2-D Tenant Admin',
+        password: await bcrypt.hash('P0F2D-Admin-Test!2026', 10),
+        isActive: true,
+      },
+      select: { id: true, email: true },
+    });
+    await prisma.userRole.create({ data: { userId: adminUser.id, roleId: tenantAdminRole.id } });
+    await prisma.user.update({
+      where: { id: adminUser.id },
+      data: { creditPinHash: await bcrypt.hash(managerTestPin, 12) },
+    });
+
     const sameStoreSale = await prisma.sale.create({
       data: {
         organizationId: orgA!.id,
@@ -196,6 +218,24 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
     });
     pinSaleId = pinSale.id;
 
+    const adminSelfApprovalSale = await prisma.sale.create({
+      data: {
+        organizationId: orgA!.id,
+        storeId: storeA!.id,
+        orderNumber: `P0-24-F2-D-API-ADMIN-${suffix}`,
+        customerId: customerA!.id,
+        status: 'PENDING',
+        subtotal: 300,
+        tax: 0,
+        taxRate: 0,
+        total: 300,
+        discount: 0,
+        applyTax: false,
+      },
+      select: { id: true },
+    });
+    adminSelfApprovalSaleId = adminSelfApprovalSale.id;
+
     const crossStoreSale = await prisma.sale.create({
       data: {
         organizationId: orgA!.id,
@@ -218,7 +258,7 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
     crossStoreSaleId = crossStoreSale.id;
   });
 
-  async function createAuthenticatedCookie() {
+  async function createAuthenticatedCookie(userId = scopedUser!.id) {
     const rawToken = generateToken();
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
@@ -226,7 +266,7 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
     await sessionRepository.create(
       {
         user: {
-          connect: { id: scopedUser!.id },
+          connect: { id: userId },
         },
         expiresAt,
         ipAddress: '127.0.0.1',
@@ -241,17 +281,22 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
   afterAll(async () => {
     if (scopedUser?.id) await prisma.session.deleteMany({ where: { userId: scopedUser!.id } });
     if (managerUser?.id) await prisma.session.deleteMany({ where: { userId: managerUser!.id } });
-    if (sameStoreSaleId || crossStoreSaleId || pinSaleId) {
-      const saleIds = [sameStoreSaleId, crossStoreSaleId, pinSaleId].filter(Boolean);
+    if (adminUser?.id) await prisma.session.deleteMany({ where: { userId: adminUser!.id } });
+    if (sameStoreSaleId || crossStoreSaleId || pinSaleId || adminSelfApprovalSaleId) {
+      const saleIds = [sameStoreSaleId, crossStoreSaleId, pinSaleId, adminSelfApprovalSaleId].filter(Boolean);
       const creditIds = (await prisma.saleCredit.findMany({ where: { saleId: { in: saleIds } }, select: { id: true } })).map((item) => item.id);
       await prisma.creditPayment.deleteMany({ where: { saleCreditId: { in: creditIds } } });
       await prisma.saleCredit.deleteMany({ where: { saleId: { in: saleIds } } });
       await prisma.sale.deleteMany({
-        where: { id: { in: [sameStoreSaleId, crossStoreSaleId, pinSaleId].filter(Boolean) } },
+        where: { id: { in: [sameStoreSaleId, crossStoreSaleId, pinSaleId, adminSelfApprovalSaleId].filter(Boolean) } },
       });
     }
     if (scopedUser?.id) {
       await prisma.userRole.deleteMany({ where: { userId: scopedUser!.id } });
+    }
+    if (adminUser?.id) {
+      await prisma.userRole.deleteMany({ where: { userId: adminUser!.id } });
+      await prisma.user.delete({ where: { id: adminUser!.id } }).catch(() => undefined);
     }
     if (scopedRole?.id) {
       await prisma.rolePermission.deleteMany({ where: { roleId: scopedRole!.id } });
@@ -399,6 +444,27 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
     expect(response.status).toBe(403);
     expect((await response.json()).error).toBe('Invalid manager approval credentials');
     expect(await prisma.saleCredit.count({ where: { saleId: sameStoreSaleId } })).toBe(before);
+  });
+
+  it('allows a tenant ADMIN to approve their own customer credit with their configured PIN', async () => {
+    expect(await roleRepository.hasRole(adminUser!.id, 'ADMIN')).toBe(true);
+    expect(await roleRepository.hasPermission(adminUser!.id, 'credit.approve')).toBe(true);
+    const request = new NextRequest(`http://localhost/api/sales/${adminSelfApprovalSaleId}/credit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: await createAuthenticatedCookie(adminUser!.id), origin: 'http://localhost' },
+      body: JSON.stringify({
+        customerId: customerA!.id,
+        amount: 300,
+        approverEmail: adminUser!.email,
+        approverPin: managerTestPin,
+      }),
+    });
+    const response = await creditPost(request, { params: Promise.resolve({ id: adminSelfApprovalSaleId }) });
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(201);
+    const credit = await prisma.saleCredit.findUniqueOrThrow({ where: { saleId: adminSelfApprovalSaleId } });
+    expect(credit.authorizedBy).toBe(adminUser!.id);
+    expect(credit.status).toBe('APPROVED_PENDING_COMPLETION');
   });
 
   it('supports manager PIN approval and requires a reason when the customer limit is exceeded', async () => {
