@@ -1,7 +1,7 @@
 import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements.ts";
 import { renderOperatorPortal } from "./operator-portal.ts";
 import { authRequest, getAal, readBearer, readSession, verifyOperator } from "./operator-auth.ts";
-import { createTranzakPayment, retrieveTranzakPayment, retrieveTranzakPaymentByReference, verifyTranzakSignature } from "./tranzak.ts";
+import { createTranzakPayment, retrieveTranzakPayment, retrieveTranzakPaymentByReference, isTranzakCreationUncertain, verifyTranzakSignature } from "./tranzak.ts";
 
 interface RateLimitBinding {
   limit(options: { key: string; delta?: number }): Promise<{ success: boolean }>;
@@ -712,7 +712,7 @@ export default {
           return json({ error: "INVALID_PAYMENT_REQUEST" }, 400, allowedOrigin);
         }
         const reference = "OKS-" + crypto.randomUUID();
-        const intent = await supabaseRpc<{ amount: number; currency: string }>(
+        const intent = await supabaseRpc<{ amount: number; currency: string; reference: string; status: string; existing?: boolean }>(
           env, "license_operator_create_payment_intent", {
             p_actor_email: actor,
             p_organization_id: organizationPayments[1],
@@ -724,6 +724,29 @@ export default {
             p_customer_email: customerEmail || null,
           },
         );
+        if (intent.existing) {
+          if (intent.status === "CREATING" || intent.status === "CREATION_UNKNOWN") {
+            return json({
+              reference: intent.reference,
+              status: "CREATION_UNKNOWN",
+              error: "PAYMENT_RECONCILIATION_PENDING",
+              message: "Une tentative précédente est en cours de vérification. Ne relancez pas le paiement; réessayez après la réconciliation.",
+            }, 202, allowedOrigin);
+          }
+          const existingCheckout = await supabaseRpc<JsonObject>(env, "license_payment_get_checkout", {
+            p_reference: intent.reference,
+          });
+          const checkoutBase = (env.PUBLIC_CHECKOUT_BASE_URL || url.origin).replace(/\/$/, "");
+          return json({
+            reference: intent.reference,
+            status: intent.status,
+            amount: existingCheckout.amount ?? intent.amount,
+            currency: existingCheckout.currency ?? intent.currency,
+            paymentMethod,
+            checkoutUrl: checkoutBase + "/checkout/" + encodeURIComponent(intent.reference),
+            reused: true,
+          }, 200, allowedOrigin);
+        }
         let providerPayment: Awaited<ReturnType<typeof createTranzakPayment>>;
         try {
           providerPayment = await createTranzakPayment(env.TRANZAK_API_KEY, {
@@ -736,8 +759,20 @@ export default {
             description: "Abonnement OmniKes " + planCode + " " + billingInterval,
           });
         } catch (error) {
-          await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
-          throw error;
+          if (isTranzakCreationUncertain(error)) {
+            await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
+            return json({
+              reference,
+              status: "CREATION_UNKNOWN",
+              error: "PAYMENT_RECONCILIATION_PENDING",
+              message: "La réponse du prestataire est incertaine. Le paiement sera recherché automatiquement; ne relancez pas cette opération.",
+            }, 202, allowedOrigin);
+          }
+          await supabaseRpc(env, "license_payment_mark_creation_failed", {
+            p_reference: reference,
+            p_reason: error instanceof Error ? error.message.slice(0, 80) : "provider_rejected",
+          });
+          return json({ error: "PAYMENT_PROVIDER_REJECTED" }, 502, allowedOrigin);
         }
         if ((paymentMethod === "card" && (!providerPayment.client_secret || !providerPayment.publishable_key)) ||
             (paymentMethod !== "card" && !providerPayment.payment_url)) {
