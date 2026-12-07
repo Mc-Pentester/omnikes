@@ -508,7 +508,7 @@ export default {
         // Supabase documents factor listing through PostgREST:
         // GET /rest/v1/auth/factors. The Auth API's /factors route is POST-only.
         const factorResponse = await fetch(
-          env.SUPABASE_URL.replace(/\\/$/, "") + "/rest/v1/auth/factors",
+          env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/auth/factors",
           {
             method: "GET",
             headers: {
