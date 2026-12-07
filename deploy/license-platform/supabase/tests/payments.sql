@@ -109,7 +109,8 @@ begin
     'ci-operator@example.test', v_org, 'OKS-ci-retry-' || replace(gen_random_uuid()::text, '-', ''),
     'OMNIKES_149', 'MONTHLY', 'natcash', 'CI Pending Customer', null
   );
-  if v_duplicate->>'existing' <> 'true' or v_duplicate->>'reference' <> v_pending_reference then
+  if v_duplicate->>'existing' is distinct from 'true'
+     or v_duplicate->>'reference' is distinct from v_pending_reference then
     raise exception 'Retry created a duplicate payment intent instead of reusing the existing one';
   end if;
 
