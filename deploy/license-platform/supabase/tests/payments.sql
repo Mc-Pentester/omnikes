@@ -18,6 +18,7 @@ declare
   v_candidate_count integer;
   v_renew_reference text := 'OKS-ci-renew-' || replace(gen_random_uuid()::text, '-', '');
   v_pending_reference text := 'OKS-ci-pending-' || replace(gen_random_uuid()::text, '-', '');
+  v_unknown_reference text := 'OKS-ci-unknown-' || replace(gen_random_uuid()::text, '-', '');
 begin
   insert into public.license_organizations (organization_key, display_name)
   values ('ci-payment-' || replace(gen_random_uuid()::text, '-', ''), 'CI payment test')
@@ -150,5 +151,36 @@ begin
    where organization_id = v_org and expires_at <= now()
    order by created_at desc limit 1;
   if v_status <> 'EXPIRED' then raise exception 'Scheduled expiry did not mark due subscription EXPIRED'; end if;
+
+  -- A provider accepted POST /payments but the HTTP response was lost.
+  perform public.license_operator_create_payment_intent(
+    'ci-operator@example.test', v_org, v_unknown_reference,
+    'OMNIKES_149', 'MONTHLY', 'moncash', 'CI Timeout Customer', null
+  );
+  perform public.license_payment_mark_creation_unknown(v_unknown_reference);
+  update public.license_payments
+     set updated_at = now() - interval '20 minutes'
+   where reference = v_unknown_reference;
+  select count(*) into v_candidate_count
+    from public.license_payment_list_reconciliation_candidates(50)
+   where reference = v_unknown_reference and transaction_id is null;
+  if v_candidate_count <> 1 then
+    raise exception 'Unknown Tranzak create was not queued for reference lookup';
+  end if;
+
+  perform public.license_payment_recover_provider(
+    v_unknown_reference, 'ci-recovered-tx-' || replace(gen_random_uuid()::text, '-', ''),
+    'processing', 1948.70, 'HTG', 'https://pay.example.test/recovered',
+    null, null, '{"recovered":true}'::jsonb
+  );
+  if not exists (
+    select 1 from public.license_payments
+     where reference = v_unknown_reference
+       and status = 'PROCESSING'
+       and provider_transaction_id like 'ci-recovered-tx-%'
+       and checkout_url = 'https://pay.example.test/recovered'
+  ) then
+    raise exception 'Tranzak transaction was not attached to the timed-out payment';
+  end if;
 end;
-$$;
+$;
