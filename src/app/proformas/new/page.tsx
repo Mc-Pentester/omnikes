@@ -40,6 +40,12 @@ interface ProductVariant {
   id: string;
   sku: string;
   price: number;
+  unitPrice?: number | null;
+  casePrice?: number | null;
+  dozenPrice?: number | null;
+  pack3Price?: number | null;
+  unitsPerCase?: number | null;
+  saleUnit?: string;
   cost?: number;
   barcode?: string;
   attributes?: unknown;
@@ -159,6 +165,12 @@ export default function NewProformaPage() {
                 id: v.id,
                 sku: v.sku,
                 price: v.price,
+                unitPrice: v.unitPrice,
+                casePrice: v.casePrice,
+                dozenPrice: v.dozenPrice,
+                pack3Price: v.pack3Price,
+                unitsPerCase: v.unitsPerCase,
+                saleUnit: v.saleUnit,
                 cost: v.cost,
                 barcode: v.barcode,
                 attributes: v.attributes,
