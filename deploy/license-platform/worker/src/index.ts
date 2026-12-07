@@ -1,7 +1,7 @@
 import { READ_EXPORT_CAPABILITIES, resolveLicenseCapabilities } from "./entitlements.ts";
 import { renderOperatorPortal } from "./operator-portal.ts";
 import { authRequest, getAal, readBearer, readSession, verifyOperator } from "./operator-auth.ts";
-import { createTranzakPayment, retrieveTranzakPayment, retrieveTranzakPaymentByReference, isTranzakCreationUncertain, verifyTranzakSignature } from "./tranzak.ts";
+import { createTranzakPayment, retrieveTranzakPayment, retrieveTranzakPaymentByReference, verifyTranzakPayment, isTranzakCreationUncertain, verifyTranzakSignature } from "./tranzak.ts";
 
 interface RateLimitBinding {
   limit(options: { key: string; delta?: number }): Promise<{ success: boolean }>;
@@ -281,6 +281,11 @@ export default {
               });
               continue;
             }
+            // Refresh provider-side status first. Sandbox MonCash does not emit a webhook,
+            // so this explicit verification is what advances a completed payment.
+            await verifyTranzakPayment(env.TRANZAK_API_KEY, candidate.transaction_id);
+            // Never settle from the verify response alone: retrieve the transaction again
+            // and validate its reference, ID, amount and currency below.
             const verified = await retrieveTranzakPayment(env.TRANZAK_API_KEY, candidate.transaction_id);
             if (verified.reference !== candidate.reference ||
                 verified.transaction_id !== candidate.transaction_id) {
