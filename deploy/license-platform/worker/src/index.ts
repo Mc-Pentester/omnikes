@@ -210,7 +210,7 @@ export default {
   async scheduled(_controller: unknown, env: Env, _ctx: unknown): Promise<void> {
     if (env.TRANZAK_API_KEY) {
       try {
-        const candidates = await supabaseRpc<Array<{ reference: string; transaction_id: string }>>(
+        const candidates = await supabaseRpc<Array<{ reference: string; transaction_id: string | null }>>(
           env, "license_payment_list_reconciliation_candidates", { p_limit: 50 },
         );
         for (const candidate of candidates) {
