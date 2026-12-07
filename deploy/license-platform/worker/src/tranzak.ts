@@ -26,7 +26,7 @@ const API_BASE = "https://api.tranzak.co/api/gateway/v1";
 
 export class TranzakApiError extends Error {
   constructor(readonly status: number, readonly providerCode: string) {
-    super("TRANZAK_" + providerCode.toUpperCase());
+    super(status === 404 ? "PAYMENT_PROVIDER_NOT_FOUND" : "TRANZAK_" + providerCode.toUpperCase());
     this.name = "TranzakApiError";
   }
 }
