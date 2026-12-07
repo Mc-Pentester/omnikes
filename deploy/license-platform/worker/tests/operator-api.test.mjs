@@ -139,9 +139,10 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
       }), { status: 200 });
     }
     if (url.endsWith("/auth/v1/user")) return userResponse();
-    if (url.endsWith("/rest/v1/auth/factors")) {
+    if (url.endsWith("/auth/v1/admin/users/operator-user-id/factors")) {
       assert.equal(init?.method, "GET");
-      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer " + accessToken);
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test-service-role-key");
+      assert.equal(new Headers(init?.headers).get("apikey"), "test-service-role-key");
       return new Response(JSON.stringify([
         { id: "11111111-1111-4111-8111-111111111111", factor_type: "totp", status: "verified" },
         { id: "33333333-3333-4333-8333-333333333333", factor_type: "totp", status: "unverified" },
