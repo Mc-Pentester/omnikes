@@ -19,6 +19,13 @@ export type TranzakPayment = {
   payment_intent_id?: string;
   reference?: string;
   payment_method?: string;
+  conversion?: {
+    original_amount?: number;
+    original_currency?: string;
+    exchange_rate?: number;
+    charged_amount?: number;
+    charged_currency?: string;
+  } | null;
   metadata?: Record<string, unknown> | null;
 };
 
