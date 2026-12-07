@@ -434,6 +434,7 @@ export const proformaSchema = z.object({
     variantId: z.string().cuid(),
     quantity: z.int().positive('Quantity must be positive'),
     packaging: z.enum(['UNIT', 'PACK3', 'DOZEN', 'CASE']).default('UNIT'),
+    unitPrice: z.number().finite().nonnegative('Unit price must be non-negative').max(MAX_MONEY_10_2).refine(hasAtMostTwoDecimalPlaces, 'Unit price must have at most 2 decimal places').optional(),
   })).max(100, 'A proforma cannot contain more than 100 items').optional(),
 });
 
