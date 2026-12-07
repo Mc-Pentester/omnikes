@@ -78,7 +78,7 @@ async function getLicensePublicKeySpki(env: Env): Promise<string> {
     true,
     ["sign"],
   );
-  const privateJwk = await crypto.subtle.exportKey("jwk", privateKey);
+  const privateJwk = await crypto.subtle.exportKey("jwk", privateKey) as JsonWebKey;
   if (privateJwk.kty !== "OKP" || privateJwk.crv !== "Ed25519" ||
       typeof privateJwk.x !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(privateJwk.x)) {
     throw new Error("LICENSE_PUBLIC_KEY_DERIVATION_FAILED");
@@ -90,7 +90,8 @@ async function getLicensePublicKeySpki(env: Env): Promise<string> {
     true,
     ["verify"],
   );
-  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", publicKey));
+  const spkiBuffer = await crypto.subtle.exportKey("spki", publicKey) as ArrayBuffer;
+  const spki = new Uint8Array(spkiBuffer);
   if (spki.length !== 44) throw new Error("LICENSE_PUBLIC_KEY_DERIVATION_FAILED");
   cachedPublicKeySpki = btoa(String.fromCharCode(...spki));
   return cachedPublicKeySpki;
