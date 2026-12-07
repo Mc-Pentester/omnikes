@@ -26,6 +26,9 @@ jobs:
       - name: Install locked Worker dependencies
         run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - name: Syntax-check the manual sandbox runner
+        run: node --check scripts/tranzak-sandbox-smoke.mjs
+        working-directory: deploy/license-platform/worker
       - run: npm run test:entitlements
       - run: npm run test:operator-api
 
