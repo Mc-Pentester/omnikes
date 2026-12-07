@@ -13,6 +13,9 @@ declare
   v_subscription_id uuid;
   v_active_count integer;
   v_status text;
+  v_existing_subscription_id uuid;
+  v_existing_expiry timestamptz;
+  v_candidate_count integer;
 begin
   insert into public.license_organizations (organization_key, display_name)
   values ('ci-payment-' || replace(gen_random_uuid()::text, '-', ''), 'CI payment test')
@@ -65,6 +68,55 @@ begin
        and billing_interval = 'ANNUAL' and expires_at > now() + interval '360 days'
   ) then
     raise exception 'Expected annual Professional subscription was not created';
+  end if;
+
+  -- A renewal must extend the existing paid period, not start a new clock at now().
+  insert into public.license_subscriptions (
+    organization_id, status, plan_code, billing_interval, starts_at,
+    expires_at, max_installations, operator_override
+  ) values (
+    v_org, 'ACTIVE', 'OMNIKES_149', 'ANNUAL',
+    now() - interval '20 days', now() + interval '40 days', 1, false
+  ) returning id, expires_at into v_existing_subscription_id, v_existing_expiry;
+
+  perform public.license_operator_create_payment_intent(
+    'ci-operator@example.test', v_org, 'OKS-ci-renew-' || replace(gen_random_uuid()::text, '-', ''),
+    'OMNIKES_249', 'ANNUAL', 'card', 'CI Renewal Customer', null
+  );
+  perform public.license_payment_attach_provider(
+    (select reference from public.license_payments where organization_id = v_org
+      order by created_at desc limit 1),
+    'ci-renew-tx-' || replace(gen_random_uuid()::text, '-', ''),
+    'PENDING', 249.00, 'USD', null, 'pi_test_secret', 'pk_test_public', '{}'::jsonb
+  );
+  perform public.license_payment_apply_verified(
+    (select reference from public.license_payments where organization_id = v_org
+      order by created_at desc limit 1),
+    (select provider_transaction_id from public.license_payments where organization_id = v_org
+      order by created_at desc limit 1),
+    'completed', 249.00, 'USD', '{}'::jsonb
+  );
+  if not exists (
+    select 1 from public.license_subscriptions
+     where id = v_existing_subscription_id
+       and status = 'ACTIVE'
+       and plan_code = 'OMNIKES_249'
+       and expires_at > v_existing_expiry + interval '360 days'
+  ) then
+    raise exception 'Renewal did not preserve the existing paid period';
+  end if;
+
+  -- Pending transactions are returned once for periodic reconciliation.
+  update public.license_payments
+     set updated_at = now() - interval '20 minutes'
+   where organization_id = v_org and status = 'PENDING';
+  select count(*) into v_candidate_count
+    from public.license_payment_list_reconciliation_candidates(50)
+   where reference = (select reference from public.license_payments
+     where organization_id = v_org and status = 'PENDING'
+     order by created_at desc limit 1);
+  if v_candidate_count <> 1 then
+    raise exception 'Pending payment was not queued for reconciliation';
   end if;
 
   perform public.license_operator_create_payment_intent(
