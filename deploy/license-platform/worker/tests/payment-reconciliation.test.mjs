@@ -83,3 +83,57 @@ test("scheduled reconciliation continues to expiry when a provider read fails", 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("scheduled reconciliation recovers a create-timeout payment by merchant reference", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const reference = "OKS-reconcile-unknown-0001";
+  const transactionId = "17843268616390";
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith("/rest/v1/rpc/license_payment_list_reconciliation_candidates")) {
+      calls.push("list");
+      return new Response(JSON.stringify([{ reference, transaction_id: null }]), { status: 200 });
+    }
+    if (url.endsWith("/api/gateway/v1/payments/reference/" + reference)) {
+      calls.push("provider-reference-read");
+      assert.equal(new Headers(init.headers).get("X-Api-Key"), "tk_test_key");
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          transaction_id: transactionId,
+          reference,
+          amount: "149.00",
+          currency: "USD",
+          status: "processing",
+          payment_url: "https://pay.example.test/recovered",
+          metadata: { recovered: true },
+        },
+      }), { status: 200 });
+    }
+    if (url.endsWith("/rest/v1/rpc/license_payment_recover_provider")) {
+      calls.push("recover");
+      const body = JSON.parse(String(init.body));
+      assert.equal(body.p_reference, reference);
+      assert.equal(body.p_transaction_id, transactionId);
+      assert.equal(body.p_status, "processing");
+      assert.equal(body.p_checkout_url, "https://pay.example.test/recovered");
+      return new Response(JSON.stringify({ status: "PROCESSING" }), { status: 200 });
+    }
+    if (url.endsWith("/rest/v1/rpc/license_expire_due_subscriptions")) {
+      calls.push("expire");
+      return new Response(JSON.stringify({ expiredCount: 0 }), { status: 200 });
+    }
+    throw new Error("Unexpected request: " + url);
+  };
+  try {
+    await worker.scheduled({}, {
+      SUPABASE_URL: "https://supabase.example.test",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role-test",
+      TRANZAK_API_KEY: "tk_test_key",
+    }, {});
+    assert.deepEqual(calls, ["list", "provider-reference-read", "recover", "expire"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
