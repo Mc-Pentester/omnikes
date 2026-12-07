@@ -219,6 +219,17 @@ npm run dev
 Do not store production secrets in `.dev.vars` in Git. Use a local ignored file only for isolated development credentials.
 
 
+## Retrieve the matching public verification key
+
+The Worker exposes `GET /v1/public-key`, which derives the Ed25519 public key from the already configured `LICENSE_ED25519_PRIVATE_KEY_PKCS8` secret and returns only its base64 DER/SPKI value:
+
+```sh
+curl https://omnikes-license-api.omnikes.workers.dev/v1/public-key
+```
+
+Copy the `publicKeySpki` response value into the GitHub Actions repository variable `OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI`. The endpoint never returns the private key, does not change or rotate it, and returns `LICENSE_PUBLIC_KEY_UNAVAILABLE` if derivation fails. Keep the same signing secret to preserve compatibility with previously issued licenses.
+
+
 ## Hybrid subscriptions and multi-market payments
 
 The operator portal keeps the manual subscription controls and adds a payment-link
