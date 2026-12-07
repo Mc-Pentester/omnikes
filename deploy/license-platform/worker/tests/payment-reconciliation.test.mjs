@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.ts";
+
+test("scheduled reconciliation verifies and settles a completed pending Tranzak payment", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const reference = "OKS-reconcile-test-0001";
+  const transactionId = "17843268616389";
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith("/rest/v1/rpc/license_payment_list_reconciliation_candidates")) {
+      calls.push("list");
+      return new Response(JSON.stringify([{ reference, transaction_id: transactionId }]), { status: 200 });
+    }
+    if (url.endsWith("/api/gateway/v1/payments/" + transactionId)) {
+      calls.push("provider-read");
+      assert.equal(new Headers(init.headers).get("X-Api-Key"), "tk_test_key");
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          transaction_id: transactionId,
+          reference,
+          amount: "149.00",
+          currency: "USD",
+          status: "completed",
+          metadata: { source: "sandbox" },
+        },
+      }), { status: 200 });
+    }
+    if (url.endsWith("/rest/v1/rpc/license_payment_apply_verified")) {
+      calls.push("settle");
+      const body = JSON.parse(String(init.body));
+      assert.equal(body.p_reference, reference);
+      assert.equal(body.p_transaction_id, transactionId);
+      assert.equal(body.p_status, "completed");
+      return new Response(JSON.stringify({ status: "SUCCEEDED" }), { status: 200 });
+    }
+    if (url.endsWith("/rest/v1/rpc/license_expire_due_subscriptions")) {
+      calls.push("expire");
+      return new Response(JSON.stringify({ expiredCount: 0 }), { status: 200 });
+    }
+    throw new Error("Unexpected request: " + url);
+  };
+  try {
+    await worker.scheduled({}, {
+      SUPABASE_URL: "https://supabase.example.test",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role-test",
+      TRANZAK_API_KEY: "tk_test_key",
+    }, {});
+    assert.deepEqual(calls, ["list", "provider-read", "settle", "expire"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("scheduled reconciliation continues to expiry when a provider read fails", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/rest/v1/rpc/license_payment_list_reconciliation_candidates")) {
+      return new Response(JSON.stringify([{ reference: "OKS-reconcile-test-0002", transaction_id: "bad-tx" }]), { status: 200 });
+    }
+    if (url.endsWith("/api/gateway/v1/payments/bad-tx")) {
+      calls.push("provider-read");
+      return new Response(JSON.stringify({ success: false }), { status: 503 });
+    }
+    if (url.endsWith("/rest/v1/rpc/license_expire_due_subscriptions")) {
+      calls.push("expire");
+      return new Response(JSON.stringify({ expiredCount: 0 }), { status: 200 });
+    }
+    throw new Error("Unexpected request: " + url);
+  };
+  try {
+    await worker.scheduled({}, {
+      SUPABASE_URL: "https://supabase.example.test",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role-test",
+      TRANZAK_API_KEY: "tk_test_key",
+    }, {});
+    assert.deepEqual(calls, ["provider-read", "expire"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
