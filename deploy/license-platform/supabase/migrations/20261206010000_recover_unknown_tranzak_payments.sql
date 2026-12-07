@@ -1,3 +1,105 @@
+-- Reuse an identical in-flight payment intent when an operator retries after losing
+-- the Worker response. The organization row lock serializes simultaneous requests.
+create or replace function public.license_operator_create_payment_intent(
+  p_actor_email text,
+  p_organization_id uuid,
+  p_reference text,
+  p_plan_code text,
+  p_billing_interval text,
+  p_payment_method text,
+  p_customer_name text,
+  p_customer_email text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_amount numeric(12,2);
+  v_payment public.license_payments%rowtype;
+begin
+  if length(trim(coalesce(p_actor_email, ''))) = 0
+     or p_organization_id is null
+     or length(trim(coalesce(p_reference, ''))) < 16
+     or p_reference !~ '^[A-Za-z0-9_-]+$'
+     or p_plan_code not in ('OMNIKES_149','OMNIKES_249','OMNIKES_299')
+     or p_billing_interval not in ('MONTHLY','ANNUAL')
+     or p_payment_method not in ('moncash','natcash','card')
+     or length(trim(coalesce(p_customer_name, ''))) < 2
+     or length(p_customer_name) > 160
+     or (p_customer_email is not null and length(p_customer_email) > 254) then
+    raise exception 'INVALID_PAYMENT_REQUEST' using errcode = '22023';
+  end if;
+
+  if p_billing_interval = 'MONTHLY' then
+    v_amount := case p_plan_code
+      when 'OMNIKES_149' then 14.99
+      when 'OMNIKES_249' then 24.99
+      when 'OMNIKES_299' then 29.99
+    end;
+  else
+    v_amount := case p_plan_code
+      when 'OMNIKES_149' then 149.00
+      when 'OMNIKES_249' then 249.00
+      when 'OMNIKES_299' then 299.00
+    end;
+  end if;
+
+  perform 1 from public.license_organizations where id = p_organization_id for update;
+  if not found then raise exception 'ORGANIZATION_NOT_FOUND' using errcode = 'P0001'; end if;
+
+  select * into v_payment
+    from public.license_payments
+   where organization_id = p_organization_id
+     and payment_method = p_payment_method
+     and plan_code = p_plan_code
+     and billing_interval = p_billing_interval
+     and customer_name = trim(p_customer_name)
+     and customer_email is not distinct from nullif(trim(coalesce(p_customer_email, '')), '')
+     and status in ('CREATING','CREATION_UNKNOWN','PENDING','PROCESSING')
+   order by created_at desc
+   limit 1
+   for update;
+
+  if found then
+    return jsonb_build_object(
+      'id', v_payment.id, 'reference', v_payment.reference,
+      'amount', coalesce(v_payment.charged_amount, v_payment.requested_amount),
+      'currency', coalesce(v_payment.charged_currency, v_payment.requested_currency),
+      'paymentMethod', v_payment.payment_method, 'status', v_payment.status,
+      'existing', true
+    );
+  end if;
+
+  insert into public.license_payments (
+    organization_id, provider, reference, payment_method, plan_code,
+    billing_interval, requested_amount, requested_currency, customer_name,
+    customer_email, created_by_operator
+  ) values (
+    p_organization_id, 'TRANZAK', p_reference, p_payment_method, p_plan_code,
+    p_billing_interval, v_amount, 'USD', trim(p_customer_name),
+    nullif(trim(coalesce(p_customer_email, '')), ''), trim(p_actor_email)
+  ) returning * into v_payment;
+
+  insert into public.license_events (
+    organization_id, event_type, actor_type, actor_id, metadata
+  ) values (
+    p_organization_id, 'PAYMENT_CREATED', 'OPERATOR', trim(p_actor_email),
+    jsonb_build_object('paymentId', v_payment.id, 'reference', v_payment.reference,
+      'planCode', v_payment.plan_code, 'billingInterval', v_payment.billing_interval,
+      'paymentMethod', v_payment.payment_method, 'amount', v_payment.requested_amount,
+      'currency', v_payment.requested_currency)
+  );
+
+  return jsonb_build_object(
+    'id', v_payment.id, 'reference', v_payment.reference,
+    'amount', v_payment.requested_amount, 'currency', v_payment.requested_currency,
+    'paymentMethod', v_payment.payment_method, 'status', v_payment.status,
+    'existing', false
+  );
+end;
+$$;
+
 -- Recover Tranzak payment creation responses lost after the provider accepted the request.
 -- Tranzak references are searchable but are NOT idempotency keys; never repeat POST /payments
 -- while a previous create attempt is unresolved.
@@ -14,7 +116,7 @@ begin
       from public.license_payments p
      where (
        (p.status in ('PENDING','PROCESSING') and p.provider_transaction_id is not null)
-       or (p.status = 'CREATION_UNKNOWN' and p.provider_transaction_id is null)
+       or (p.status in ('CREATING','CREATION_UNKNOWN') and p.provider_transaction_id is null)
      )
        and p.updated_at <= now() - interval '10 minutes'
      order by p.updated_at asc, p.created_at asc
@@ -22,7 +124,8 @@ begin
      for update skip locked
   )
   update public.license_payments p
-     set updated_at = now()
+     set status = case when p.status = 'CREATING' then 'CREATION_UNKNOWN' else p.status end,
+         updated_at = now()
     from candidates c
    where p.id = c.id
   returning p.reference, p.provider_transaction_id;
