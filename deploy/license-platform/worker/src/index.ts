@@ -321,23 +321,39 @@ export default {
         try { event = JSON.parse(new TextDecoder().decode(rawBody)); }
         catch { return json({ error: "INVALID_PAYMENT_EVENT" }, 400, allowedOrigin); }
         if (!isObject(event) || !isObject(event.data) ||
-            !["payment.success", "payment.failed"].includes(String(event.event)) ||
-            typeof event.data.transaction_id !== "string") {
+            !["payment.success", "payment.failed", "payment.refunded"].includes(String(event.event)) ||
+            typeof event.data.transaction_id !== "string" || !event.data.transaction_id.trim()) {
           return json({ received: true }, 200, allowedOrigin);
         }
         const verified = await retrieveTranzakPayment(env.TRANZAK_API_KEY, event.data.transaction_id);
-        const expectedStatus = event.event === "payment.success" ? "completed" : "failed";
-        if (verified.status !== expectedStatus || typeof verified.reference !== "string") {
+        const expectedStatus = event.event === "payment.success" ? "completed"
+          : event.event === "payment.failed" ? "failed" : "refunded";
+        if (verified.status !== expectedStatus || typeof verified.reference !== "string" ||
+            verified.transaction_id !== event.data.transaction_id) {
           return json({ error: "PAYMENT_PROVIDER_STATUS_MISMATCH" }, 409, allowedOrigin);
         }
-        const result = await supabaseRpc<unknown>(env, "license_payment_apply_verified", {
-          p_reference: verified.reference,
-          p_transaction_id: verified.transaction_id,
-          p_status: verified.status,
-          p_amount: Number(verified.amount),
-          p_currency: verified.currency,
-          p_provider_metadata: isObject(verified.metadata) ? verified.metadata : {},
-        });
+        const providerMetadata = {
+          ...(isObject(verified.metadata) ? verified.metadata : {}),
+          ...(event.event === "payment.refunded" ? {
+            refund: { receivedAt: new Date().toISOString(), operatorReviewRequired: true },
+          } : {}),
+        };
+        const result = event.event === "payment.refunded"
+          ? await supabaseRpc<unknown>(env, "license_payment_record_refund", {
+            p_reference: verified.reference,
+            p_transaction_id: verified.transaction_id,
+            p_amount: Number(verified.amount),
+            p_currency: verified.currency,
+            p_provider_metadata: providerMetadata,
+          })
+          : await supabaseRpc<unknown>(env, "license_payment_apply_verified", {
+            p_reference: verified.reference,
+            p_transaction_id: verified.transaction_id,
+            p_status: verified.status,
+            p_amount: Number(verified.amount),
+            p_currency: verified.currency,
+            p_provider_metadata: providerMetadata,
+          });
         return json({ received: true, result }, 200, allowedOrigin);
       }
 
