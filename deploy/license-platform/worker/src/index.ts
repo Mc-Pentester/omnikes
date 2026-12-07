@@ -300,9 +300,18 @@ export default {
         if (email.length < 3 || email.length > 254 || password.length < 1 || password.length > 1024) {
           return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
         }
-        const response = await authRequest(env, "token?grant_type=password", {
-          method: "POST", body: JSON.stringify({ email, password }),
-        });
+        if (!env.SUPABASE_URL?.trim() || !env.SUPABASE_PUBLISHABLE_KEY?.trim()) {
+          return json({ error: "OPERATOR_AUTH_CONFIGURATION_MISSING" }, 503, allowedOrigin);
+        }
+        let response: Response;
+        try {
+          response = await authRequest(env, "token?grant_type=password", {
+            method: "POST", body: JSON.stringify({ email, password }),
+          });
+        } catch {
+          // Keep transport/configuration failures distinct from bad credentials.
+          return json({ error: "OPERATOR_AUTH_PROVIDER_UNAVAILABLE" }, 503, allowedOrigin);
+        }
         const session: unknown = await response.json().catch(() => null);
         const payload = readSession(session);
         if (!response.ok || !payload) return json({ error: "OPERATOR_LOGIN_FAILED" }, 401, allowedOrigin);
