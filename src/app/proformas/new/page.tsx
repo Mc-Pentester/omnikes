@@ -285,21 +285,21 @@ export default function NewProformaPage() {
     return options;
   }, [selectedVariant]);
 
-  useEffect(() => {
-    if (!packagingOptions.some(option => option.value === selectedPackaging)) setSelectedPackaging('UNIT');
-  }, [selectedVariantId, packagingOptions, selectedPackaging]);
+  const activePackaging = packagingOptions.some(option => option.value === selectedPackaging)
+    ? selectedPackaging
+    : (packagingOptions[0]?.value ?? 'UNIT');
 
   const handleAddItem = () => {
     if (!selectedVariant || itemQuantity <= 0) {
       alert('Veuillez sélectionner un article et une quantité valide.');
       return;
     }
-    const option = packagingOptions.find(entry => entry.value === selectedPackaging);
+    const option = packagingOptions.find(entry => entry.value === activePackaging);
     if (!option) {
       alert('Ce conditionnement ne possède pas de prix configuré pour cet article.');
       return;
     }
-    const existingItemIndex = items.findIndex(item => item.variantId === selectedVariantId && item.packaging === selectedPackaging);
+    const existingItemIndex = items.findIndex(item => item.variantId === selectedVariantId && item.packaging === activePackaging);
     if (existingItemIndex >= 0) {
       const updatedItems = [...items];
       updatedItems[existingItemIndex] = { ...updatedItems[existingItemIndex], quantity: updatedItems[existingItemIndex].quantity + itemQuantity };
@@ -308,7 +308,7 @@ export default function NewProformaPage() {
       setItems([...items, {
         variantId: selectedVariantId,
         quantity: itemQuantity,
-        packaging: selectedPackaging,
+        packaging: activePackaging,
         baseUnits: option.baseUnits,
         unitPrice: option.price,
         variant: selectedVariant,
@@ -510,7 +510,7 @@ export default function NewProformaPage() {
                       ))}
                     </select>
                     <select
-                      value={selectedPackaging}
+                      value={activePackaging}
                       onChange={(e) => setSelectedPackaging(e.target.value as ProformaPackaging)}
                       disabled={!selectedVariant || packagingOptions.length === 0}
                       className="px-3 py-2 border border-border-strong rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
@@ -586,7 +586,7 @@ export default function NewProformaPage() {
                     <input type="checkbox" checked={taxEnabled} onChange={(e) => setTaxEnabled(e.target.checked)} />
                     Appliquer la taxe ({(taxRate * 100).toFixed(2)}%)
                   </label>
-                  <p className="mt-1 text-xs text-muted">Vous pouvez activer ou désactiver la taxe pour cette proforma sans modifier les paramètres fiscaux de l'organisation.</p>
+                  <p className="mt-1 text-xs text-muted">Vous pouvez activer ou désactiver la taxe pour cette proforma sans modifier les paramètres fiscaux de l&apos;organisation.</p>
                 </div>
               )}
 
