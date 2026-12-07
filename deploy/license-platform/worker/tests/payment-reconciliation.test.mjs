@@ -13,6 +13,12 @@ test("scheduled reconciliation verifies and settles a completed pending Tranzak 
       calls.push("list");
       return new Response(JSON.stringify([{ reference, transaction_id: transactionId }]), { status: 200 });
     }
+    if (url.endsWith("/api/gateway/v1/payments/" + transactionId + "/verify")) {
+      calls.push("provider-verify");
+      assert.equal(init.method, "POST");
+      assert.equal(new Headers(init.headers).get("X-Api-Key"), "tk_test_key");
+      return new Response(JSON.stringify({ success: true, data: { status: "completed" } }), { status: 200 });
+    }
     if (url.endsWith("/api/gateway/v1/payments/" + transactionId)) {
       calls.push("provider-read");
       assert.equal(new Headers(init.headers).get("X-Api-Key"), "tk_test_key");
@@ -48,7 +54,7 @@ test("scheduled reconciliation verifies and settles a completed pending Tranzak 
       SUPABASE_SERVICE_ROLE_KEY: "service-role-test",
       TRANZAK_API_KEY: "tk_test_key",
     }, {});
-    assert.deepEqual(calls, ["list", "provider-read", "settle", "expire"]);
+    assert.deepEqual(calls, ["list", "provider-verify", "provider-read", "settle", "expire"]);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -61,6 +67,10 @@ test("scheduled reconciliation continues to expiry when a provider read fails", 
     const url = String(input);
     if (url.endsWith("/rest/v1/rpc/license_payment_list_reconciliation_candidates")) {
       return new Response(JSON.stringify([{ reference: "OKS-reconcile-test-0002", transaction_id: "bad-tx" }]), { status: 200 });
+    }
+    if (url.endsWith("/api/gateway/v1/payments/bad-tx/verify")) {
+      calls.push("provider-verify");
+      return new Response(JSON.stringify({ success: true, data: { status: "pending" } }), { status: 200 });
     }
     if (url.endsWith("/api/gateway/v1/payments/bad-tx")) {
       calls.push("provider-read");
@@ -78,7 +88,7 @@ test("scheduled reconciliation continues to expiry when a provider read fails", 
       SUPABASE_SERVICE_ROLE_KEY: "service-role-test",
       TRANZAK_API_KEY: "tk_test_key",
     }, {});
-    assert.deepEqual(calls, ["provider-read", "expire"]);
+    assert.deepEqual(calls, ["provider-verify", "provider-read", "expire"]);
   } finally {
     globalThis.fetch = originalFetch;
   }
