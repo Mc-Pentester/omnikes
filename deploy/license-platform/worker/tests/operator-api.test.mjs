@@ -139,8 +139,14 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
       }), { status: 200 });
     }
     if (url.endsWith("/auth/v1/user")) return userResponse();
-    if (url.endsWith("/auth/v1/factors")) {
-      return new Response(JSON.stringify({ totp: [{ id: "11111111-1111-4111-8111-111111111111", status: "verified" }] }), { status: 200 });
+    if (url.endsWith("/rest/v1/auth/factors")) {
+      assert.equal(init?.method, "GET");
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer " + accessToken);
+      return new Response(JSON.stringify([
+        { id: "11111111-1111-4111-8111-111111111111", factor_type: "totp", status: "verified" },
+        { id: "33333333-3333-4333-8333-333333333333", factor_type: "totp", status: "unverified" },
+        { id: "44444444-4444-4444-8444-444444444444", factor_type: "webauthn", status: "verified" },
+      ]), { status: 200 });
     }
     throw new Error("Unexpected upstream request: " + url);
   };
@@ -154,7 +160,10 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
     assert.equal(result.aal, "aal1");
     assert.equal(result.email, "operator@example.test");
     assert.equal(result.session.accessToken, accessToken);
-    assert.equal(result.factors.length, 1);
+    assert.deepEqual(result.factors, [{
+      id: "11111111-1111-4111-8111-111111111111",
+      friendlyName: "Authenticator",
+    }]);
   } finally { globalThis.fetch = originalFetch; }
 });
 
