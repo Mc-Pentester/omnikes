@@ -93,6 +93,7 @@ async function main() {
         select: { id: true, code: true },
       });
 
+      let adminRoleId = null;
       for (const definition of standardRoles) {
         const existing = await tx.role.findFirst({
           where: { organizationId: organization.id, name: definition.name, isGlobal: true, storeId: null },
@@ -114,6 +115,7 @@ async function main() {
               data: selectedPermissions.map((permission) => ({ roleId: existing.id, permissionId: permission.id })),
               skipDuplicates: true,
             });
+            adminRoleId = existing.id;
           }
           // Preserve all existing non-ADMIN role customizations.
           continue;
@@ -133,6 +135,30 @@ async function main() {
           data: selectedPermissions.map((permission) => ({ roleId: role.id, permissionId: permission.id })),
           skipDuplicates: true,
         });
+        if (definition.name === 'ADMIN') adminRoleId = role.id;
+      }
+
+      // Recover a locked-out, genuinely single-user organization without
+      // granting ADMIN to an arbitrary account in a multi-user organization.
+      // Only act when nobody has a tenant role and exactly one active user exists.
+      if (adminRoleId) {
+        const [activeUsers, existingAssignments] = await Promise.all([
+          tx.user.findMany({
+            where: { organizationId: organization.id, isActive: true },
+            select: { id: true },
+          }),
+          tx.userRole.findMany({
+            where: { user: { organizationId: organization.id } },
+            select: { userId: true },
+            take: 1,
+          }),
+        ]);
+        if (activeUsers.length === 1 && existingAssignments.length === 0) {
+          await tx.userRole.create({
+            data: { userId: activeUsers[0].id, roleId: adminRoleId },
+          });
+          console.log('Recovered initial ADMIN assignment for organization ' + organization.id + '.');
+        }
       }
     });
   }
