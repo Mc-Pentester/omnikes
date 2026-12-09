@@ -3,7 +3,12 @@
 // Safe to run again on an existing installation; creates no users, organizations,
 // or demo data. It adds only missing standard tenant roles and never rewrites existing roles.
 const path = require('node:path');
-const app = path.resolve(__dirname, '..', 'app');
+const fs = require('node:fs');
+const packagedApp = path.resolve(__dirname, '..', 'app');
+const sourceApp = path.resolve(__dirname, '..');
+const app = fs.existsSync(path.join(packagedApp, 'node_modules', '@prisma', 'client'))
+  ? packagedApp
+  : sourceApp;
 
 require(path.join(app, 'node_modules', 'dotenv')).config({ path: path.join(app, '.env') });
 const databaseUrl = process.env.DATABASE_URL;
