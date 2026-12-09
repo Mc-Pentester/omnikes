@@ -544,10 +544,7 @@ export default function NewProformaPage() {
                             <div className="min-w-0 flex-1">
                               <div className="font-medium text-sm">{item.variant.product.name}</div>
                               <div className="text-xs text-muted">{item.variant.sku} · {item.packaging === 'CASE' ? 'caisse (' + item.baseUnits + ' unités)' : item.packaging === 'DOZEN' ? 'douzaine' : item.packaging === 'PACK3' ? 'lot de 3' : 'unité'}</div>
-                              <label className="mt-1 flex items-center gap-2 text-xs text-muted">Prix unitaire sur cette proforma
-                                <input type="number" min="0" max="99999999.99" step="0.01" value={item.unitPrice} onChange={(e) => { const value = e.target.value; setItems(current => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, unitPrice: value === '' ? 0 : Math.max(0, Number(value)) } : entry)); }} className="w-32 px-2 py-1 border border-border-strong rounded-md text-sm text-foreground" />
-                                <span>HTG</span>
-                              </label>
+                              <div className="text-xs text-muted">Prix catalogue : {item.unitPrice.toFixed(2)} HTG</div>
                               <div className="text-xs text-muted">{item.quantity} × {item.unitPrice.toFixed(2)} HTG</div>
                             </div>
                             <Button
