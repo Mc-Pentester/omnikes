@@ -552,11 +552,12 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
     expect(persistedPayment).toMatchObject({
       saleCreditId: credit.id,
       receivedBy: scopedUser!.id,
-      amount: 50,
       method: 'CARD',
       reference: 'CARD-REF-1',
-      refundedAmount: 0,
     });
+    // Prisma Decimal values are serialized as strings by this PostgreSQL adapter.
+    expect(Number(persistedPayment.amount)).toBe(50);
+    expect(Number(persistedPayment.refundedAmount)).toBe(0);
     const receivedAudit = await prisma.auditLog.findFirstOrThrow({
       where: {
         organizationId: orgA!.id,
