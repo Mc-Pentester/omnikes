@@ -147,10 +147,10 @@ async function main() {
       // granting ADMIN to an arbitrary account in a multi-user organization.
       // Only act when nobody has a tenant role and exactly one active user exists.
       if (adminRoleId) {
-        const [activeUsers, existingAssignments] = await Promise.all([
+        const [organizationUsers, existingAssignments] = await Promise.all([
           tx.user.findMany({
-            where: { organizationId: organization.id, isActive: true },
-            select: { id: true },
+            where: { organizationId: organization.id },
+            select: { id: true, isActive: true },
           }),
           tx.userRole.findMany({
             where: { user: { organizationId: organization.id } },
@@ -158,9 +158,15 @@ async function main() {
             take: 1,
           }),
         ]);
-        if (activeUsers.length === 1 && existingAssignments.length === 0) {
+        // Require exactly one user in total, not merely one active user:
+        // inactive/pending accounts must prevent automatic privilege recovery.
+        if (
+          organizationUsers.length === 1 &&
+          organizationUsers[0].isActive &&
+          existingAssignments.length === 0
+        ) {
           await tx.userRole.create({
-            data: { userId: activeUsers[0].id, roleId: adminRoleId },
+            data: { userId: organizationUsers[0].id, roleId: adminRoleId },
           });
           console.log('Recovered initial ADMIN assignment for organization ' + organization.id + '.');
         }
