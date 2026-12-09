@@ -40,6 +40,12 @@ describe('Windows installer RBAC bootstrap', () => {
     ]));
   });
 
+  it('runs from either the packaged Windows app or the source checkout', () => {
+    expect(initializer).toContain("const packagedApp = path.resolve(__dirname, '..', 'app')");
+    expect(initializer).toContain("const sourceApp = path.resolve(__dirname, '..')");
+    expect(initializer).toContain("path.join(app, 'node_modules', 'dotenv')");
+  });
+
   it('repairs only a single-active-user organization with no existing role assignments', () => {
     expect(initializer).toContain('const [activeUsers, existingAssignments]');
     expect(initializer).toContain('activeUsers.length === 1 && existingAssignments.length === 0');
