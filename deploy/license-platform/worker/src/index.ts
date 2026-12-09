@@ -71,16 +71,6 @@ function tranzakProviderMetadata(payment: { metadata?: unknown; conversion?: unk
   };
 }
 
-function logSupabaseAuthFailure(stage: string, status: number, payload: unknown): void {
-  const candidate = isObject(payload)
-    ? (typeof payload.code === "string" ? payload.code
-      : typeof payload.error === "string" ? payload.error : "")
-    : "";
-  const code = /^[a-z0-9_.-]{1,80}$/i.test(candidate) ? candidate : "unknown";
-  // Never log access tokens, refresh tokens, passwords, TOTP codes, or raw upstream messages.
-  console.error("[operator-auth] Supabase request failed", { stage, status, code });
-}
-
 async function readObject(request: Request): Promise<JsonObject | null> {
   const value: unknown = await request.json().catch(() => null);
   return isObject(value) ? value : null;
@@ -665,7 +655,6 @@ export default {
         }, accessToken);
         const challenge: unknown = await response.json().catch(() => null);
         if (!response.ok || !isObject(challenge) || typeof challenge.id !== "string") {
-          logSupabaseAuthFailure("create_mfa_challenge", response.status, challenge);
           return json({ error: "OPERATOR_MFA_CHALLENGE_FAILED" }, 400, allowedOrigin);
         }
         return json({ challengeId: challenge.id }, 200, allowedOrigin);
@@ -694,7 +683,6 @@ export default {
         }, accessToken);
         const session: unknown = await response.json().catch(() => null);
         if (!response.ok) {
-          logSupabaseAuthFailure("verify_mfa_factor", response.status, session);
           return json({ error: "OPERATOR_MFA_CODE_REJECTED_OR_EXPIRED" }, 401, allowedOrigin);
         }
         const payload = readSession(session);
