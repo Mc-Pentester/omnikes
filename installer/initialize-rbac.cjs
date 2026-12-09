@@ -17,7 +17,16 @@ if (!databaseUrl) throw new Error('DATABASE_URL is required to initialize the RB
 const { PrismaClient } = require(path.join(app, 'node_modules', '@prisma', 'client'));
 const { PrismaPg } = require(path.join(app, 'node_modules', '@prisma', 'adapter-pg'));
 
-const rbacCatalog = require(path.join(__dirname, 'rbac-catalog.json'));
+const catalogCandidates = [
+  path.join(app, 'config', 'rbac-catalog.json'),
+  path.join(__dirname, 'rbac-catalog.json'),
+  path.join(path.dirname(__dirname), 'config', 'rbac-catalog.json'),
+];
+const catalogPath = catalogCandidates.find((candidate) => fs.existsSync(candidate));
+if (!catalogPath) {
+  throw new Error('RBAC initialization failed: config/rbac-catalog.json was not found in the source or packaged application.');
+}
+const rbacCatalog = require(catalogPath);
 const permissionCodes = rbacCatalog.permissionCodes;
 const standardRoles = rbacCatalog.standardRoles;
 
