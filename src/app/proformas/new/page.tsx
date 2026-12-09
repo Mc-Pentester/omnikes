@@ -539,7 +539,7 @@ export default function NewProformaPage() {
                     <div className="bg-background p-4 rounded-md border border-border">
                       <h3 className="text-sm font-medium text-foreground mb-3">Articles ajoutés</h3>
                       <div className="space-y-2">
-                        {items.map((item, index) => (
+                        {items.map((item) => (
                           <div key={item.variantId + '-' + item.packaging} className="flex items-center justify-between gap-3 bg-surface p-2 rounded border border-border">
                             <div className="min-w-0 flex-1">
                               <div className="font-medium text-sm">{item.variant.product.name}</div>
