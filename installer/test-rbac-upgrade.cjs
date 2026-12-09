@@ -1,14 +1,10 @@
 /* Real PostgreSQL upgrade/recovery proof for installer/initialize-rbac.cjs.
  * Run only against a disposable, migrated CI database.
  */
-const { spawnSync } = require('node:child_process');
-const { PrismaClient } = require('@prisma/client');
-const { PrismaPg } = require('@prisma/adapter-pg');
+let spawnSync;
+let prisma;
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required.');
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
-});
 const suffix = Date.now().toString();
 const createdOrganizationIds = [];
 
@@ -47,6 +43,16 @@ function runInitializer() {
 }
 
 async function main() {
+  const [childProcess, prismaClient, prismaAdapter] = await Promise.all([
+    import('node:child_process'),
+    import('@prisma/client'),
+    import('@prisma/adapter-pg'),
+  ]);
+  spawnSync = childProcess.spawnSync;
+  prisma = new prismaClient.PrismaClient({
+    adapter: new prismaAdapter.PrismaPg({ connectionString: process.env.DATABASE_URL }),
+  });
+
   const single = await createOrganization('single');
   const multi = await createOrganization('multi');
   const assigned = await createOrganization('assigned');
@@ -135,5 +141,5 @@ main()
     await prisma.permission.deleteMany({
       where: { code: { startsWith: `test.rbac-recovery.custom-${suffix}` } },
     });
-    await prisma.$disconnect();
+    if (prisma) await prisma.$disconnect();
   });
