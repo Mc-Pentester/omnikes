@@ -69,6 +69,9 @@ interface Store {
 export default function HomePage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const [organizationCurrency, setOrganizationCurrency] = useState(user?.currency || 'USD');
+  const [organizationCurrencySymbol, setOrganizationCurrencySymbol] = useState(user?.currencySymbol || 'USD');
+  const currencyLabel = organizationCurrencySymbol || organizationCurrency || 'USD';
   const { currentStore, currentStoreId, setCurrentStore, clearCurrentStore, loading: storeLoading } = useCurrentStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
@@ -99,6 +102,28 @@ export default function HomePage() {
   const generatePaymentReference = useCallback(() => `PAY-${Date.now()}`, []);
   const handleScaleReading = useCallback((reading: { weightGrams: number; stable: boolean }) => {
     setPendingScaleReading(reading);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refreshOrganizationCurrency = async () => {
+      try {
+        const response = await fetch('/api/auth/me', { cache: 'no-store' });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!active || !data?.user) return;
+        setOrganizationCurrency(data.user.currency || 'USD');
+        setOrganizationCurrencySymbol(data.user.currencySymbol || data.user.currency || 'USD');
+      } catch (currencyError) {
+        console.error('Unable to refresh organization currency:', currencyError);
+      }
+    };
+    void refreshOrganizationCurrency();
+    window.addEventListener('focus', refreshOrganizationCurrency);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshOrganizationCurrency);
+    };
   }, []);
 
   const handlePayment = useCallback(() => {
@@ -583,7 +608,7 @@ export default function HomePage() {
       }
       const receivedAmount = parseFloat(amountReceived) || 0;
       if (paymentMethod === 'CASH' && receivedAmount < totals.total) {
-        alert(`Montant insuffisant. Minimum requis: ${totals.total.toFixed(2)} HTG`);
+        alert(`Montant insuffisant. Minimum requis: ${totals.total.toFixed(2)} ${currencyLabel}`);
         return;
       }
 
@@ -822,7 +847,7 @@ export default function HomePage() {
                       <p className="text-sm text-[var(--muted)]">{variant.name}</p>
                       <p className="text-xs text-[var(--muted)] mt-1">SKU: {variant.sku}</p>{variant.barcode && <p className="text-xs text-[var(--muted)]">Code-barres: {variant.barcode}</p>}
                     </div>
-                    <p className="text-lg font-bold text-[var(--primary)] mt-3">{parseFloat(String(variant.unitPrice ?? variant.price)).toFixed(2)} HTG / unité</p>
+                    <p className="text-lg font-bold text-[var(--primary)] mt-3">{parseFloat(String(variant.unitPrice ?? variant.price)).toFixed(2)} {currencyLabel} / unité</p>
                     {variant.saleUnit === 'UNIT' && (variant.pack3Price != null || variant.dozenPrice != null || variant.casePrice != null) && (
                       <div className="mt-3 grid grid-cols-2 gap-2" onClick={(event) => event.stopPropagation()}>
                         {variant.pack3Price != null && <button type="button" className="rounded border border-border px-2 py-2 text-xs font-semibold" onClick={(event) => { event.stopPropagation(); void addToCart(variant.id, product.id, product.name, variant.name, variant.sku, Number(variant.pack3Price), variant.saleUnit, 'PACK3', 3); }}>Lot de 3 · {Number(variant.pack3Price).toFixed(2)}</button>}
@@ -856,8 +881,8 @@ export default function HomePage() {
                       <p className="text-xs text-muted">{item.sku}</p>
                       <p className="text-xs font-semibold text-primary">{item.packaging === 'CASE' ? `Caisse (${item.baseUnits} unités)` : item.packaging === 'DOZEN' ? 'Douzaine' : item.packaging === 'PACK3' ? 'Lot de 3' : 'Unité'}</p>
                       <p className="text-sm font-medium text-foreground">{item.saleUnit === 'UNIT'
-                        ? `${item.unitPrice.toFixed(2)} HTG / ${item.packaging === 'CASE' ? 'caisse' : item.packaging === 'DOZEN' ? 'douzaine' : item.packaging === 'PACK3' ? 'lot de 3' : 'unité'}`
-                        : `${(item.unitPrice * SALE_UNIT_TO_GRAMS[item.saleUnit]).toFixed(2)} HTG / ${item.saleUnit}`}</p>
+                        ? `${item.unitPrice.toFixed(2)} ${currencyLabel} / ${item.packaging === 'CASE' ? 'caisse' : item.packaging === 'DOZEN' ? 'douzaine' : item.packaging === 'PACK3' ? 'lot de 3' : 'unité'}`
+                        : `${(item.unitPrice * SALE_UNIT_TO_GRAMS[item.saleUnit]).toFixed(2)} ${currencyLabel} / ${item.saleUnit}`}</p>
                     </div>
                     
                     <div className="flex items-center gap-2 flex-shrink-0">
@@ -881,7 +906,7 @@ export default function HomePage() {
                     </div>
 
                     <div className="ml-2 md:ml-4 text-right flex-shrink-0">
-                      <p className="font-bold text-foreground text-base md:text-lg">{parseFloat(String(item.totalPrice)).toFixed(2)} HTG</p>
+                      <p className="font-bold text-foreground text-base md:text-lg">{parseFloat(String(item.totalPrice)).toFixed(2)} {currencyLabel}</p>
                       <button
                         onClick={() => removeFromCart(item.variantId, item.packaging)}
                         className="text-xs md:text-sm text-danger hover:text-danger font-medium py-1 px-2 rounded hover:bg-danger-soft transition-colors focus:ring-2 focus:ring-danger focus:outline-none"
@@ -901,13 +926,13 @@ export default function HomePage() {
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
                 <span className="text-[var(--muted)]">Sous-total</span>
-                <span className="font-medium">{parseFloat(String(subtotal)).toFixed(2)} HTG</span>
+                <span className="font-medium">{parseFloat(String(subtotal)).toFixed(2)} {currencyLabel}</span>
               </div>
               <div className="flex items-center justify-between gap-3 text-sm">
-                <label htmlFor="pos-discount" className="text-muted">Remise (HTG)</label>
+                <label htmlFor="pos-discount" className="text-muted">Remise ({currencyLabel})</label>
                 <Input id="pos-discount" type="number" min="0" max={subtotal} step="0.01" value={discountAmount} onChange={(e) => { setServerTotals(null); setDiscountAmount(e.target.value); }} className="h-9 w-32 text-right" />
               </div>
-              {discountValue > 0 && <div className="flex justify-between text-sm"><span className="text-muted">Après remise</span><span>{discountedSubtotal.toFixed(2)} HTG</span></div>}
+              {discountValue > 0 && <div className="flex justify-between text-sm"><span className="text-muted">Après remise</span><span>{discountedSubtotal.toFixed(2)} {currencyLabel}</span></div>}
               <div className="flex items-center justify-between text-sm">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
@@ -925,11 +950,11 @@ export default function HomePage() {
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-muted">Taxe</span>
-                <span className="font-medium">{parseFloat(String(displayTax)).toFixed(2)} HTG</span>
+                <span className="font-medium">{parseFloat(String(displayTax)).toFixed(2)} {currencyLabel}</span>
               </div>
               <div className="flex justify-between text-base md:text-lg font-bold border-t border-border pt-2">
                 <span className="text-[var(--foreground)]">Total</span>
-                <span className="text-[var(--foreground)]">{parseFloat(String(displayTotal)).toFixed(2)} HTG</span>
+                <span className="text-[var(--foreground)]">{parseFloat(String(displayTotal)).toFixed(2)} {currencyLabel}</span>
               </div>
             </div>
 
@@ -987,7 +1012,7 @@ export default function HomePage() {
                 </svg>
               </button>
             </div>
-            <p className="text-muted mb-4">Total: {parseFloat(String(displayTotal)).toFixed(2)} HTG</p>
+            <p className="text-muted mb-4">Total: {parseFloat(String(displayTotal)).toFixed(2)} {currencyLabel}</p>
             
             <div className="space-y-3 mb-4">
               <button
@@ -1025,7 +1050,7 @@ export default function HomePage() {
                 step="0.01"
               />
               {paymentMethod === 'CASH' && change > 0 && (
-                <p className="text-sm text-success mt-2 font-medium">Monnaie à rendre: {parseFloat(String(change)).toFixed(2)} HTG</p>
+                <p className="text-sm text-success mt-2 font-medium">Monnaie à rendre: {parseFloat(String(change)).toFixed(2)} {currencyLabel}</p>
               )}
             </div>
 
