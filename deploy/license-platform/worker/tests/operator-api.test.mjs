@@ -75,7 +75,7 @@ test("operator API rejects a valid Supabase session whose user is outside the al
 test("operator API rejects AAL1 sessions even when the email is allowlisted", async () => {
   const originalFetch = globalThis.fetch;
   let rpcCalled = false;
-  globalThis.fetch = async (input) => {
+  globalThis.fetch = async (input, init = {}) => {
     if (String(input).endsWith("/auth/v1/user")) return userResponse();
     rpcCalled = true;
     return new Response("{}", { status: 200 });
@@ -169,6 +169,34 @@ test("password login returns a temporary AAL1 session and verified TOTP factors"
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("TOTP challenge uses the authenticated factor and returns a challenge id", async () => {
+  const originalFetch = globalThis.fetch;
+  const accessToken = token({ aal: "aal1" });
+  let challengeUrl = "";
+  let challengeBody = "";
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith("/auth/v1/user")) return userResponse();
+    if (url.endsWith("/auth/v1/factors/11111111-1111-4111-8111-111111111111/challenge")) {
+      challengeUrl = url;
+      challengeBody = String(init.body ?? "");
+      assert.equal(new Headers(init.headers).get("authorization"), "Bearer " + accessToken);
+      return new Response(JSON.stringify({ id: "22222222-2222-4222-8222-222222222222" }), { status: 200 });
+    }
+    throw new Error("Unexpected upstream request: " + url);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/mfa/challenge", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ accessToken, factorId: "11111111-1111-4111-8111-111111111111" }),
+    }), env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { challengeId: "22222222-2222-4222-8222-222222222222" });
+    assert.match(challengeUrl, /\/challenge$/);
+    assert.equal(challengeBody, "{}");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("refresh refuses to turn an AAL1 session into an operator session", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
@@ -188,6 +216,18 @@ test("refresh refuses to turn an AAL1 session into an operator session", async (
     }), env);
     assert.equal(response.status, 401);
     assert.deepEqual(await response.json(), { error: "OPERATOR_MFA_REQUIRED_OR_ACCESS_DENIED" });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("operator login page does not disclose a prefilled operator email", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("Login page must not contact Supabase."); };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/"), env);
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.doesNotMatch(html, /value=["']mscheilafr@gmail\.com["']/i);
+    assert.match(html, /id="login-email" type="email"/);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -358,4 +398,55 @@ test("public-key endpoint derives only the matching Ed25519 SPKI from the Worker
   assert.equal(result.algorithm, "Ed25519");
   assert.equal(result.format, "DER-SPKI");
   assert.equal(JSON.stringify(result).includes(privatePkcs8), false);
+});
+
+
+test("TOTP verification reports a safe expired-or-rejected-code error instead of masking every failure", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/auth/v1/user")) return userResponse();
+    if (url.endsWith("/auth/v1/factors/11111111-1111-4111-8111-111111111111/verify")) {
+      return new Response(JSON.stringify({ code: "mfa_verification_failed", msg: "Sensitive upstream detail" }), { status: 400 });
+    }
+    throw new Error("Unexpected upstream request: " + url);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/mfa/verify", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        accessToken: token({ aal: "aal1" }),
+        factorId: "11111111-1111-4111-8111-111111111111",
+        challengeId: "22222222-2222-4222-8222-222222222222",
+        code: "123456",
+      }),
+    }), env);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "OPERATOR_MFA_CODE_REJECTED_OR_EXPIRED" });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("TOTP verification rejects malformed challenge identifiers before contacting Supabase", async () => {
+  const originalFetch = globalThis.fetch;
+  let verifyCalled = false;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/auth/v1/user")) return userResponse();
+    verifyCalled = true;
+    throw new Error("MFA verify should not be called for malformed challenge ids");
+  };
+  try {
+    const response = await worker.fetch(new Request("https://licenses.example.test/operator/auth/mfa/verify", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        accessToken: token({ aal: "aal1" }),
+        factorId: "11111111-1111-4111-8111-111111111111",
+        challengeId: "not-a-uuid",
+        code: "123456",
+      }),
+    }), env);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "OPERATOR_MFA_CHALLENGE_INVALID" });
+    assert.equal(verifyCalled, false);
+  } finally { globalThis.fetch = originalFetch; }
 });

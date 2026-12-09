@@ -98,43 +98,43 @@ function arrangeExistingItem(quantity = 2, unitPrice = 50) {
   });
 }
 
-describe('Proforma custom line price regression', () => {
+describe('Proforma server-side pricing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('persists a custom unit price and recalculates the line and proforma totals', async () => {
+  it('ignores a client-supplied unit price and keeps the persisted catalog price', async () => {
     arrangeExistingItem();
 
     const result = await proformaService.updateItem(itemId, proformaId, organizationId, {
-      unitPrice: 75,
+      unitPrice: 1,
     });
 
     expect(repositoryMock.updateItem).toHaveBeenCalledWith(
       itemId,
       organizationId,
       expect.objectContaining({
-        unitPrice: 75,
-        totalPrice: 150,
+        unitPrice: 50,
+        totalPrice: 100,
       }),
     );
     expect(repositoryMock.update).toHaveBeenCalledWith(
       proformaId,
       organizationId,
       expect.objectContaining({
-        subtotal: 150,
+        subtotal: 100,
         tax: 0,
-        total: 150,
+        total: 100,
       }),
     );
     expect(result).toEqual(expect.objectContaining({
       id: itemId,
-      unitPrice: 75,
-      totalPrice: 150,
+      unitPrice: 50,
+      totalPrice: 100,
     }));
   });
 
-  it('keeps the previously customized unit price when only quantity changes', async () => {
+  it('keeps the persisted price when only quantity changes', async () => {
     arrangeExistingItem(2, 75);
 
     await proformaService.updateItem(itemId, proformaId, organizationId, {

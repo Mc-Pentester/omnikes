@@ -44,3 +44,7 @@ namespace_id = "194004"
 [ratelimits.simple]
 limit = 30
 period = 60
+
+# Mark expired trials and paid periods on a recurring schedule.
+[triggers]
+crons = ["*/15 * * * *"]

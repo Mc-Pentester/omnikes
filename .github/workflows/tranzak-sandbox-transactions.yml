@@ -1,0 +1,45 @@
+name: Tranzak sandbox transactions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tranzak-sandbox-transactions
+  cancel-in-progress: false
+
+jobs:
+  sandbox-transactions:
+    name: Create and verify sandbox transactions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: tranzak-sandbox
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enforce sandbox-only credentials
+        env:
+          TRANZAK_TEST_API_KEY: ${{ secrets.TRANZAK_TEST_API_KEY }}
+        run: |
+          if [ -z "$TRANZAK_TEST_API_KEY" ]; then
+            echo "::error::Missing environment secret TRANZAK_TEST_API_KEY in the tranzak-sandbox environment."
+            exit 1
+          fi
+          case "$TRANZAK_TEST_API_KEY" in
+            tk_test_*) echo "Sandbox key prefix accepted." ;;
+            *) echo "::error::Blocked: key is not a Tranzak sandbox key (tk_test_). No transaction was sent."; exit 1 ;;
+          esac
+
+      - name: Run isolated provider transactions
+        working-directory: deploy/license-platform/worker
+        env:
+          TRANZAK_TEST_API_KEY: ${{ secrets.TRANZAK_TEST_API_KEY }}
+        run: node scripts/tranzak-sandbox-smoke.mjs

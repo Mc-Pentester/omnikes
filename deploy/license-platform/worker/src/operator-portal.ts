@@ -51,7 +51,7 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
     <h2>Connexion opérateur</h2>
     <p>Accès réservé à l'adresse autorisée. Une vérification par application d'authentification (TOTP) est obligatoire.</p>
     <form id="login-form" style="max-width:420px;margin-top:14px">
-      <label>Adresse e-mail<input id="login-email" type="email" autocomplete="username" required value="mscheilafr@gmail.com"></label>
+      <label>Adresse e-mail<input id="login-email" type="email" autocomplete="username" required ></label>
       <label style="margin-top:10px">Mot de passe<input id="login-password" type="password" autocomplete="current-password" required></label>
       <div class="form-actions"><button type="submit">Se connecter</button></div>
     </form>
@@ -131,6 +131,41 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
                 <div class="muted">Code affiché une seule fois — copiez-le et transmettez-le au client.</div>
                 <pre id="activation-code"></pre>
                 <button id="copy-code" class="secondary small" type="button">Copier le code</button>
+              </div>
+
+            </form>
+            <form id="create-payment">
+              <h3>Créer un lien de paiement</h3>
+              <p class="foot">Le client paie par portefeuille mobile en Haïti ou par carte à l’international. L’abonnement est activé après confirmation du prestataire.</p>
+              <div class="form-grid">
+                <label>Forfait
+                  <select id="payment-plan">
+                    <option value="OMNIKES_149">Essentiel</option>
+                    <option value="OMNIKES_249">Professionnel</option>
+                    <option value="OMNIKES_299">Entreprise</option>
+                  </select>
+                </label>
+                <label>Facturation
+                  <select id="payment-interval">
+                    <option value="ANNUAL">Annuelle — 149 / 249 / 299 USD</option>
+                    <option value="MONTHLY">Mensuelle — 14,99 / 24,99 / 29,99 USD</option>
+                  </select>
+                </label>
+                <label>Moyen de paiement
+                  <select id="payment-method">
+                    <option value="moncash">MonCash — Haïti</option>
+                    <option value="natcash">NatCash — Haïti</option>
+                    <option value="card">Visa / Mastercard — international</option>
+                  </select>
+                </label>
+                <label>Nom du payeur<input id="payment-customer-name" required minlength="2" maxlength="160"></label>
+                <label>E-mail du payeur (facultatif)<input id="payment-customer-email" type="email" maxlength="254"></label>
+              </div>
+              <div class="form-actions"><button type="submit">Générer le lien de paiement</button></div>
+              <div id="payment-link-result" class="hidden" style="margin-top:12px">
+                <p id="payment-link-summary"></p>
+                <a id="payment-link" target="_blank" rel="noopener noreferrer"></a>
+                <div class="form-actions"><button id="copy-payment-link" class="secondary small" type="button">Copier le lien</button></div>
               </div>
             </form>
           </div>
@@ -499,6 +534,44 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
       $('create-sub').reset(); $('sub-start').value = toLocalInput(new Date()); configureSubscriptionFields();
       await refreshAll();
     } catch (error) { showError(error.message); }
+  });
+
+  $('create-payment').addEventListener('submit', async (event) => {
+    event.preventDefault(); clearError();
+    if (!state.selected) { showError('Sélectionnez une organisation.'); return; }
+    const submitButton = $('create-payment').querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
+    try {
+      const result = await api('/operator/organizations/' + encodeURIComponent(state.selected.id) + '/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          planCode: $('payment-plan').value,
+          billingInterval: $('payment-interval').value,
+          paymentMethod: $('payment-method').value,
+          customerName: $('payment-customer-name').value.trim(),
+          customerEmail: $('payment-customer-email').value.trim()
+        })
+      });
+      if (result.status === 'CREATION_UNKNOWN') {
+        $('payment-link').removeAttribute('href');
+        $('payment-link').textContent = '';
+        $('payment-link-summary').textContent = result.message || 'Vérification du paiement en cours. Ne relancez pas le paiement.';
+        $('payment-link-result').classList.remove('hidden');
+        return;
+      }
+      if (!result.checkoutUrl) throw new Error('La plateforme n’a pas renvoyé de lien de paiement.');
+      $('payment-link').href = result.checkoutUrl;
+      $('payment-link').textContent = result.checkoutUrl;
+      $('payment-link-summary').textContent = 'Montant demandé : ' + result.amount + ' ' + result.currency + ' — statut : ' + result.status + (result.reused ? ' — lien existant réutilisé' : '');
+      $('payment-link-result').classList.remove('hidden');
+    } catch (error) { showError(error.message); }
+    finally { if (submitButton) submitButton.disabled = false; }
+  });
+  $('copy-payment-link').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('payment-link').href);
+      $('copy-payment-link').textContent = 'Copié';
+    } catch { showError('Copie automatique indisponible. Copiez le lien affiché manuellement.'); }
   });
   $('create-code').addEventListener('submit', async (event) => {
     event.preventDefault(); clearError();
