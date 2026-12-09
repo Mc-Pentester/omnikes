@@ -118,6 +118,18 @@ jobs:
       - name: Apply PostgreSQL migrations
         run: npx prisma migrate deploy
 
+      - name: Verify upgrade-safe tenant RBAC recovery on isolated PostgreSQL
+        shell: bash
+        env:
+          PG_ADMIN_URL: postgresql://ci:ci@127.0.0.1:5432/postgres
+        run: |
+          set -euo pipefail
+          database="omnikes_rbac_recovery_ci"
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \\"$database\\""
+          isolated_database_url="postgresql://ci:ci@127.0.0.1:5432/$database"
+          DATABASE_URL="$isolated_database_url" npx prisma migrate deploy
+          DATABASE_URL="$isolated_database_url" node installer/test-rbac-upgrade.cjs
+
       - name: Verify first-registration fiscal settings against isolated PostgreSQL databases
         shell: bash
         env:
