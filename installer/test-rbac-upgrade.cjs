@@ -133,6 +133,7 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
+    if (!prisma) return;
     if (createdOrganizationIds.length) {
       await prisma.organization.deleteMany({
         where: { id: { in: createdOrganizationIds } },
@@ -141,5 +142,5 @@ main()
     await prisma.permission.deleteMany({
       where: { code: { startsWith: `test.rbac-recovery.custom-${suffix}` } },
     });
-    if (prisma) await prisma.$disconnect();
+    await prisma.$disconnect();
   });
