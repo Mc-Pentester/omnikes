@@ -46,10 +46,12 @@ describe('Windows installer RBAC bootstrap', () => {
     expect(initializer).toContain("path.join(app, 'node_modules', 'dotenv')");
   });
 
-  it('repairs only a single-active-user organization with no existing role assignments', () => {
-    expect(initializer).toContain('const [activeUsers, existingAssignments]');
-    expect(initializer).toContain('activeUsers.length === 1 && existingAssignments.length === 0');
-    expect(initializer).toContain('data: { userId: activeUsers[0].id, roleId: adminRoleId }');
+  it('repairs only a genuinely single-user organization with no existing role assignments', () => {
+    expect(initializer).toContain('const [organizationUsers, existingAssignments]');
+    expect(initializer).toContain('organizationUsers.length === 1');
+    expect(initializer).toContain('organizationUsers[0].isActive');
+    expect(initializer).toContain('existingAssignments.length === 0');
+    expect(initializer).toContain('data: { userId: organizationUsers[0].id, roleId: adminRoleId }');
     expect(initializer).toContain('where: { user: { organizationId: organization.id } }');
     expect(initializer).not.toContain('tx.userRole.deleteMany');
     expect(initializer).not.toContain('tx.user.update');
