@@ -125,7 +125,7 @@ jobs:
         run: |
           set -euo pipefail
           database="omnikes_rbac_recovery_ci"
-          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \\"$database\\""
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE $database"
           isolated_database_url="postgresql://ci:ci@127.0.0.1:5432/$database"
           DATABASE_URL="$isolated_database_url" npx prisma migrate deploy
           DATABASE_URL="$isolated_database_url" node installer/test-rbac-upgrade.cjs
