@@ -41,7 +41,7 @@ describe('Windows installer RBAC bootstrap', () => {
   });
 
   it('repairs only a single-active-user organization with no existing role assignments', () => {
-    expect(initializer).toContain('const activeUsers, existingAssignments');
+    expect(initializer).toContain('const [activeUsers, existingAssignments]');
     expect(initializer).toContain('activeUsers.length === 1 && existingAssignments.length === 0');
     expect(initializer).toContain('data: { userId: activeUsers[0].id, roleId: adminRoleId }');
     expect(initializer).toContain('where: { user: { organizationId: organization.id } }');
