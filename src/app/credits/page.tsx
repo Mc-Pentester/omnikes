@@ -180,7 +180,7 @@ export default function CustomerCreditsPage() {
                 <Card key={currency} className="p-4">
                   <p className="text-xs text-muted">Solde ouvert · {currency}</p>
                   <p className="mt-1 text-2xl font-semibold">{value.outstanding.toFixed(2)}</p>
-                  <p className="mt-1 text-xs text-muted">Accordé {value.credit.toFixed(2)} · encaissé brut {value.paid.toFixed(2)} · remboursé {value.refunded.toFixed(2)}</p>
+                  <p className="mt-1 text-xs text-muted">Accordé {value.credit.toFixed(2)} · paiements reçus {value.paid.toFixed(2)} · remboursé {value.refunded.toFixed(2)}</p>
                   <p className="text-xs text-muted">Net après remboursements : {value.netPaid.toFixed(2)} · dette réduite : {value.adjusted.toFixed(2)}</p>
                   <p className="text-xs text-danger">Échu : {value.overdue.toFixed(2)}</p>
                 </Card>
