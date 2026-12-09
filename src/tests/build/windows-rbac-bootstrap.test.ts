@@ -40,6 +40,23 @@ describe('Windows installer RBAC bootstrap', () => {
     ]));
   });
 
+  it('repairs only a single-active-user organization with no existing role assignments', () => {
+    expect(initializer).toContain('const activeUsers, existingAssignments');
+    expect(initializer).toContain('activeUsers.length === 1 && existingAssignments.length === 0');
+    expect(initializer).toContain('data: { userId: activeUsers[0].id, roleId: adminRoleId }');
+    expect(initializer).toContain('where: { user: { organizationId: organization.id } }');
+    expect(initializer).not.toContain('tx.userRole.deleteMany');
+    expect(initializer).not.toContain('tx.user.update');
+  });
+
+  it('keeps later registrations pending until an administrator assigns a role and activates them', () => {
+    expect(registration).toContain('isActive: false');
+    expect(registration).toContain('pendingApproval: true');
+    expect(usersPage).toContain('roleIds: item.userRoles.map(({ role }) => role.id)');
+    expect(usersPage).toContain('payload.isActive = form.isActive');
+    expect(usersPage).toContain('roleIds: form.roleIds');
+  });
+
   it('keeps existing ADMIN roles synchronized with every tenant permission', () => {
     expect(standardRoles).toContain("definition.name === 'ADMIN' && definition.permissionCodes === null");
     expect(standardRoles).toContain('skipDuplicates: true');
