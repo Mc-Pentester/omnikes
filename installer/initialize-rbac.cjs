@@ -145,7 +145,7 @@ async function main() {
 
       // Recover a locked-out, genuinely single-user organization without
       // granting ADMIN to an arbitrary account in a multi-user organization.
-      // Only act when nobody has a tenant role and exactly one active user exists.
+      // Only act when nobody has a tenant role and exactly one active user exists in total.
       if (adminRoleId) {
         const [organizationUsers, existingAssignments] = await Promise.all([
           tx.user.findMany({
