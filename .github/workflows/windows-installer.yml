@@ -6,9 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Version tag to build and publish (for example v1.0.0)"
+        description: "Validated version tag to build (for example v1.0.0)"
         required: true
         type: string
+      publish_release:
+        description: "Publish installer to GitHub Release (leave false for validation-only build)"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   actions: read
@@ -279,6 +284,7 @@ jobs:
           }
 
       - name: Publish installer and SHA-256 to GitHub Release
+        if: ${{ inputs.publish_release }}
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
