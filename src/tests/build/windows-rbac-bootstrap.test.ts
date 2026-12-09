@@ -40,6 +40,31 @@ describe('Windows installer RBAC bootstrap', () => {
     ]));
   });
 
+  it('runs from either the packaged Windows app or the source checkout', () => {
+    expect(initializer).toContain("const packagedApp = path.resolve(__dirname, '..', 'app')");
+    expect(initializer).toContain("const sourceApp = path.resolve(__dirname, '..')");
+    expect(initializer).toContain("path.join(app, 'node_modules', 'dotenv')");
+  });
+
+  it('repairs only a genuinely single-user organization with no existing role assignments', () => {
+    expect(initializer).toContain('const [organizationUsers, existingAssignments]');
+    expect(initializer).toContain('organizationUsers.length === 1');
+    expect(initializer).toContain('organizationUsers[0].isActive');
+    expect(initializer).toContain('existingAssignments.length === 0');
+    expect(initializer).toContain('data: { userId: organizationUsers[0].id, roleId: adminRoleId }');
+    expect(initializer).toContain('where: { user: { organizationId: organization.id } }');
+    expect(initializer).not.toContain('tx.userRole.deleteMany');
+    expect(initializer).not.toContain('tx.user.update');
+  });
+
+  it('keeps later registrations pending until an administrator assigns a role and activates them', () => {
+    expect(registration).toContain('isActive: false');
+    expect(registration).toContain('pendingApproval: true');
+    expect(usersPage).toContain('roleIds: item.userRoles.map(({ role }) => role.id)');
+    expect(usersPage).toContain('payload.isActive = form.isActive');
+    expect(usersPage).toContain('roleIds: form.roleIds');
+  });
+
   it('keeps existing ADMIN roles synchronized with every tenant permission', () => {
     expect(standardRoles).toContain("definition.name === 'ADMIN' && definition.permissionCodes === null");
     expect(standardRoles).toContain('skipDuplicates: true');

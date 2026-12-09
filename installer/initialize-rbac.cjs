@@ -3,7 +3,12 @@
 // Safe to run again on an existing installation; creates no users, organizations,
 // or demo data. It adds only missing standard tenant roles and never rewrites existing roles.
 const path = require('node:path');
-const app = path.resolve(__dirname, '..', 'app');
+const fs = require('node:fs');
+const packagedApp = path.resolve(__dirname, '..', 'app');
+const sourceApp = path.resolve(__dirname, '..');
+const app = fs.existsSync(path.join(packagedApp, 'node_modules', '@prisma', 'client'))
+  ? packagedApp
+  : sourceApp;
 
 require(path.join(app, 'node_modules', 'dotenv')).config({ path: path.join(app, '.env') });
 const databaseUrl = process.env.DATABASE_URL;
@@ -93,6 +98,7 @@ async function main() {
         select: { id: true, code: true },
       });
 
+      let adminRoleId = null;
       for (const definition of standardRoles) {
         const existing = await tx.role.findFirst({
           where: { organizationId: organization.id, name: definition.name, isGlobal: true, storeId: null },
@@ -114,6 +120,7 @@ async function main() {
               data: selectedPermissions.map((permission) => ({ roleId: existing.id, permissionId: permission.id })),
               skipDuplicates: true,
             });
+            adminRoleId = existing.id;
           }
           // Preserve all existing non-ADMIN role customizations.
           continue;
@@ -133,6 +140,36 @@ async function main() {
           data: selectedPermissions.map((permission) => ({ roleId: role.id, permissionId: permission.id })),
           skipDuplicates: true,
         });
+        if (definition.name === 'ADMIN') adminRoleId = role.id;
+      }
+
+      // Recover a locked-out, genuinely single-user organization without
+      // granting ADMIN to an arbitrary account in a multi-user organization.
+      // Only act when nobody has a tenant role and exactly one active user exists in total.
+      if (adminRoleId) {
+        const [organizationUsers, existingAssignments] = await Promise.all([
+          tx.user.findMany({
+            where: { organizationId: organization.id },
+            select: { id: true, isActive: true },
+          }),
+          tx.userRole.findMany({
+            where: { user: { organizationId: organization.id } },
+            select: { userId: true },
+            take: 1,
+          }),
+        ]);
+        // Require exactly one user in total, not merely one active user:
+        // inactive/pending accounts must prevent automatic privilege recovery.
+        if (
+          organizationUsers.length === 1 &&
+          organizationUsers[0].isActive &&
+          existingAssignments.length === 0
+        ) {
+          await tx.userRole.create({
+            data: { userId: organizationUsers[0].id, roleId: adminRoleId },
+          });
+          console.log('Recovered initial ADMIN assignment for organization ' + organization.id + '.');
+        }
       }
     });
   }
