@@ -117,7 +117,7 @@ export default function CustomerCreditsPage() {
         }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Impossible d’enregistrer le remboursement.');
+      if (!response.ok) throw new Error(data.error || 'Impossible d’enregistrer le paiement.');
       setPaymentMessage('Paiement enregistré. Solde restant : ' + Number(data.outstandingAfter).toFixed(2) + ' ' + credit.sale.currencyCode);
       setLastPaymentReceipt({ creditId: credit.id, paymentId: data.id });
       setPaymentIdempotencyKey(null);
@@ -168,7 +168,7 @@ export default function CustomerCreditsPage() {
             <div>
               <p className="text-sm text-muted">Clients & encaissements</p>
               <h1 className="text-2xl font-bold text-foreground">Crédits clients</h1>
-              <p className="text-sm text-muted">Suivez les créances, les échéances et les remboursements partiels.</p>
+              <p className="text-sm text-muted">Suivez les créances, les échéances, les paiements reçus et les remboursements.</p>
             </div>
             <Button variant="outline" onClick={() => void loadCredits()} disabled={loading}>Actualiser</Button>
           </header>
@@ -180,8 +180,8 @@ export default function CustomerCreditsPage() {
                 <Card key={currency} className="p-4">
                   <p className="text-xs text-muted">Solde ouvert · {currency}</p>
                   <p className="mt-1 text-2xl font-semibold">{value.outstanding.toFixed(2)}</p>
-                  <p className="mt-1 text-xs text-muted">Accordé {value.credit.toFixed(2)} · encaissé brut {value.paid.toFixed(2)} · remboursé {value.refunded.toFixed(2)}</p>
-                  <p className="text-xs text-muted">Encaissé net : {value.netPaid.toFixed(2)} · dette réduite : {value.adjusted.toFixed(2)}</p>
+                  <p className="mt-1 text-xs text-muted">Accordé {value.credit.toFixed(2)} · paiements reçus {value.paid.toFixed(2)} · remboursé {value.refunded.toFixed(2)}</p>
+                  <p className="text-xs text-muted">Net après remboursements : {value.netPaid.toFixed(2)} · dette réduite : {value.adjusted.toFixed(2)}</p>
                   <p className="text-xs text-danger">Échu : {value.overdue.toFixed(2)}</p>
                 </Card>
               ))}
@@ -210,7 +210,7 @@ export default function CustomerCreditsPage() {
                     </div>
                     <div className="grid grid-cols-2 gap-3 text-right text-sm sm:grid-cols-4">
                       <div><p className="text-xs text-muted">Crédit</p><p className="font-semibold">{Number(credit.amount).toFixed(2)}</p></div>
-                      <div><p className="text-xs text-muted">Encaissé brut</p><p className="font-semibold">{credit.paid.toFixed(2)}</p></div>
+                      <div><p className="text-xs text-muted">Paiements reçus</p><p className="font-semibold">{credit.paid.toFixed(2)}</p></div>
                       <div><p className="text-xs text-muted">Remboursé</p><p className="font-semibold">{credit.refunded.toFixed(2)}</p><p className="text-xs text-muted">Net {credit.netPaid.toFixed(2)}</p></div>
                       <div><p className="text-xs text-muted">Solde</p><p className="font-semibold">{credit.outstanding.toFixed(2)} {credit.sale.currencyCode}</p>{Boolean(credit.adjusted) && <p className="text-xs text-muted">Réduit {Number(credit.adjusted).toFixed(2)}</p>}</div>
                     </div>
@@ -219,7 +219,7 @@ export default function CustomerCreditsPage() {
                   <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
                     {user.canReceiveCreditPayment && credit.outstanding > 0 && credit.status === 'AUTHORIZED' && (
                       <Button size="sm" onClick={() => { setSelectedId(selectedId === credit.id ? null : credit.id); setPaymentIdempotencyKey(null); setPaymentError(''); setPaymentMessage(''); }}>
-                        {selectedId === credit.id ? 'Fermer encaissement' : 'Encaisser un remboursement'}
+                        {selectedId === credit.id ? 'Fermer encaissement' : 'Encaisser un paiement'}
                       </Button>
                     )}
                     {user.canViewCreditHistory && (
@@ -229,7 +229,7 @@ export default function CustomerCreditsPage() {
 
                   {selectedId === credit.id && (
                     <div className="mt-4 max-w-xl space-y-3 rounded-lg border border-border p-4">
-                      <h3 className="font-medium">Nouveau remboursement · {credit.sale.currencyCode}</h3>
+                      <h3 className="font-medium">Nouveau paiement reçu · {credit.sale.currencyCode}</h3>
                       <Input type="number" min="0.01" max={credit.outstanding} step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setPaymentIdempotencyKey(null); }} placeholder={`Maximum ${credit.outstanding.toFixed(2)}`} />
                       <select value={method} onChange={(event) => { setMethod(event.target.value); setPaymentIdempotencyKey(null); }} className="h-10 w-full rounded-md border border-border-strong px-3 text-sm">
                         <option value="CASH">Espèces</option>
@@ -246,14 +246,14 @@ export default function CustomerCreditsPage() {
                           {lastPaymentReceipt && <Button size="sm" variant="outline" onClick={() => openCreditReceipt(lastPaymentReceipt.creditId, lastPaymentReceipt.paymentId)}>Imprimer le reçu d’encaissement</Button>}
                         </div>
                       )}
-                      <Button disabled={saving || !amount} onClick={() => void receivePayment(credit)}>{saving ? 'Enregistrement…' : 'Confirmer le remboursement'}</Button>
+                      <Button disabled={saving || !amount} onClick={() => void receivePayment(credit)}>{saving ? 'Enregistrement…' : 'Confirmer le paiement'}</Button>
                     </div>
                   )}
 
                   {historyId === credit.id && (
                     <div className="mt-4 rounded-lg bg-surface-muted p-3">
-                      <h3 className="text-sm font-medium">Historique des remboursements</h3>
-                      {historyError ? <p className="mt-2 text-sm text-danger">{historyError}</p> : history.length === 0 ? <p className="mt-2 text-sm text-muted">Aucun paiement enregistré.</p> : (
+                      <h3 className="text-sm font-medium">Historique des paiements reçus</h3>
+                      {historyError ? <p className="mt-2 text-sm text-danger">{historyError}</p> : history.length === 0 ? <p className="mt-2 text-sm text-muted">Aucun paiement reçu enregistré.</p> : (
                         <ul className="mt-2 divide-y divide-border">
                           {history.map((payment) => (
                             <li key={payment.id} className="py-2 text-sm">

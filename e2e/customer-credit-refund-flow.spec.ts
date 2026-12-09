@@ -152,14 +152,14 @@ test.describe('Customer credit to repayment, return and refund - full E2E', () =
     expect((await managerPermissions.json()).user.canRefundCreditPayment).toBe(true);
     await page.goto('/credits');
     await expect(page.getByText(customerName)).toBeVisible();
-    await page.getByRole('button', { name: 'Encaisser un remboursement' }).first().click();
+    await page.getByRole('button', { name: 'Encaisser un paiement' }).first().click();
     await page.locator('main select').first().selectOption('CARD');
     await page.locator('main input[type="number"]').first().fill('125');
-    await page.getByRole('button', { name: 'Confirmer le remboursement' }).click();
+    await page.getByRole('button', { name: 'Confirmer le paiement' }).click();
     await expect(page.getByRole('status')).toContainText(`Solde restant : 125.00 ${currencyCode}`);
 
     await page.locator('main input[type="number"]').first().fill('125');
-    await page.getByRole('button', { name: 'Confirmer le remboursement' }).click();
+    await page.getByRole('button', { name: 'Confirmer le paiement' }).click();
     await expect(page.getByRole('status')).toContainText(`Solde restant : 0.00 ${currencyCode}`);
 
     const creditsResponse = await page.request.get('/api/credits?take=100');

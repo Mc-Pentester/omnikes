@@ -544,6 +544,31 @@ describe('P0-24-F.2-D.1 - real PostgreSQL credit API cross-store proof', () => {
     const firstBody = await firstResponse.json();
     expect(firstBody.outstandingAfter).toBe(150);
 
+    // Verify the API created a received-payment ledger entry, not a refund.
+    const persistedPayment = await prisma.creditPayment.findUniqueOrThrow({
+      where: { id: firstBody.id },
+      select: { saleCreditId: true, receivedBy: true, amount: true, method: true, reference: true, refundedAmount: true },
+    });
+    expect(persistedPayment).toMatchObject({
+      saleCreditId: credit.id,
+      receivedBy: scopedUser!.id,
+      method: 'CARD',
+      reference: 'CARD-REF-1',
+    });
+    // Prisma Decimal values are serialized as strings by this PostgreSQL adapter.
+    expect(Number(persistedPayment.amount)).toBe(50);
+    expect(Number(persistedPayment.refundedAmount)).toBe(0);
+    const receivedAudit = await prisma.auditLog.findFirstOrThrow({
+      where: {
+        organizationId: orgA!.id,
+        action: 'CUSTOMER_CREDIT_PAYMENT_RECEIVED',
+        entityId: credit.id,
+        metadata: { path: ['paymentId'], equals: firstBody.id },
+      },
+      select: { action: true },
+    });
+    expect(receivedAudit.action).toBe('CUSTOMER_CREDIT_PAYMENT_RECEIVED');
+
     const replayRequest = new NextRequest(`http://localhost/api/credits/${credit.id}/payments`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: await createAuthenticatedCookie(), origin: 'http://localhost', 'Idempotency-Key': firstKey },
