@@ -219,7 +219,8 @@ internal sealed class OmniKesApplicationService : ServiceBase
         if (!Uri.TryCreate(apiUrl.Trim(), UriKind.Absolute, out parsedUrl))
             throw new InvalidOperationException("Central license API URL is not a valid absolute URL.");
         if (!String.Equals(parsedUrl.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Central license API URL must use HTTPS.");
+            throw new InvalidOperationException("Central license API URL must use HTTPS (parsed scheme: '" +
+                parsedUrl.Scheme + "', expected: '" + Uri.UriSchemeHttps + "').");
         if (!String.IsNullOrEmpty(parsedUrl.UserInfo))
             throw new InvalidOperationException("Central license API URL must not contain embedded credentials.");
 
