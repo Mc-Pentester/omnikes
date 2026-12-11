@@ -61,14 +61,14 @@ try {
     ) -Encoding UTF8
     if ($method.Invoke($null, @($envPath))) { throw 'A malformed public SPKI key must be rejected.' }
 
-    if ($sourceText = [IO.File]::ReadAllText($source)) {
+    $sourceText = [IO.File]::ReadAllText($source)
+    if ($sourceText -match 'env\\["DATABASE_URL"\\]\\s*=') {
         if ($sourceText -match 'env\["DATABASE_URL"\]\s*=') {
             throw 'The service must not forward the database URL to Node.js.'
         }
         if ($sourceText -notmatch 'env\["OMNIKES_LICENSE_API_URL"\]\s*=\s*licenseConfiguration\.ApiUrl' -or
             $sourceText -notmatch 'env\["OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI"\]\s*=\s*licenseConfiguration\.PublicKeySpki') {
-            throw 'The service must forward both validated central-license settings to Node.js.'
-        }
+        throw 'The service must forward both validated central-license settings to Node.js.'
     }
 
     Write-Host 'PASS: Windows service central-license configuration parsing and process environment contract.'
