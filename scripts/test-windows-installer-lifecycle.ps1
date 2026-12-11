@@ -110,6 +110,17 @@ try {
       $dependentApp = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
       $dependentApp.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(45))
     }
+    # Make this a deterministic manual-start test. An automatic-start service can
+    # be brought back by another boot/start trigger between the stop assertion
+    # and the standard-user StartService call. Preserve and restore its original
+    # startup mode in the finally block below.
+    $postgresServiceConfig = Get-CimInstance Win32_Service -Filter "Name='OmniKesPostgreSQL'" -ErrorAction Stop
+    $script:postgresOriginalStartMode = [string]$postgresServiceConfig.StartMode
+    $postgresDemandOutput = & $scExe config OmniKesPostgreSQL 'start=' 'demand' 2>&1
+    $postgresDemandExitCode = $LASTEXITCODE
+    Assert ($postgresDemandExitCode -eq 0) "Could not place PostgreSQL in temporary manual-start mode (sc.exe exit $postgresDemandExitCode): $($postgresDemandOutput | Out-String)"
+    # OmniKesApplication declares OmniKesPostgreSQL as a dependency. Keep the
+    # dependent application stopped while establishing the stopped DB state.
     $stopServiceOutput = & $scExe stop OmniKesPostgreSQL 2>&1
     $stopServiceExitCode = $LASTEXITCODE
     Assert ($stopServiceExitCode -eq 0) ("Administrator could not stop PostgreSQL for the standard-user service-start test (sc.exe exit $stopServiceExitCode). SCM output: $($stopServiceOutput | Out-String)")
@@ -120,8 +131,15 @@ try {
       Start-Sleep -Seconds 1
     }
     Assert $serviceStopped 'PostgreSQL service did not reach Stopped before the standard-user start test.'
+    # Re-read immediately before impersonation so a race is reported as a
+    # state-stabilization failure, never misreported as a permissions failure.
+    $serviceState = Get-Service -Name 'OmniKesPostgreSQL' -ErrorAction Stop
+    Assert ($serviceState.Status -eq 'Stopped') "PostgreSQL was not stopped immediately before the standard-user start test (state: $($serviceState.Status))."
     $standardStart = Start-Process -FilePath $scExe -ArgumentList @('start', 'OmniKesPostgreSQL') -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
-    Assert ($standardStart.ExitCode -eq 0) "A standard Windows user could not start OmniKesPostgreSQL (sc.exe exit $($standardStart.ExitCode))."
+    if ($standardStart.ExitCode -ne 0) {
+      $serviceAfterStartAttempt = Get-Service -Name 'OmniKesPostgreSQL' -ErrorAction Stop
+      throw "A standard Windows user could not start OmniKesPostgreSQL from the confirmed Stopped state (sc.exe exit $($standardStart.ExitCode), resulting state $($serviceAfterStartAttempt.Status))."
+    }
     $pgPortForStandardUser = (Get-Content -LiteralPath $portFile -Raw).Trim()
     $pgReadyForStandardUser = Join-Path $installDir 'runtime\postgresql\bin\pg_isready.exe'
     $pgStartedForStandardUser = $false
@@ -214,6 +232,22 @@ try {
     Assert ($clockReadProbe.ExitCode -ne 0) 'A standard Windows user could read the protected license clock checkpoint.'
     Write-Host 'STANDARD WINDOWS USER CAN START BUT CANNOT STOP SERVICE OR READ LICENSE CLOCK STATE: PASS'
   } finally {
+    # Restore the installer-configured startup mode even when the permission
+    # assertion fails, so this test never leaves the runner service reconfigured.
+    if ($script:postgresOriginalStartMode) {
+      $restoreStartType = switch ($script:postgresOriginalStartMode) {
+        'Auto' { 'auto' }
+        'Manual' { 'demand' }
+        'Disabled' { 'disabled' }
+        default { $null }
+      }
+      if ($restoreStartType) {
+        $restoreOutput = & $scExe config OmniKesPostgreSQL 'start=' $restoreStartType 2>&1
+        $restoreExitCode = $LASTEXITCODE
+        Assert ($restoreExitCode -eq 0) "Could not restore PostgreSQL startup mode '$($script:postgresOriginalStartMode)' (sc.exe exit $restoreExitCode): $($restoreOutput | Out-String)"
+      }
+      Remove-Variable -Name postgresOriginalStartMode -Scope Script -ErrorAction SilentlyContinue
+    }
     if (Get-LocalUser -Name $qaUserName -ErrorAction SilentlyContinue) {
       Remove-LocalUser -Name $qaUserName
     }
