@@ -180,6 +180,9 @@ try {
     $standardStart = Start-Process -FilePath $scExe -ArgumentList @('start', 'OmniKesPostgreSQL') -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
     if ($standardStart.ExitCode -ne 0) {
       $serviceAfterStartAttempt = Get-Service -Name 'OmniKesPostgreSQL' -ErrorAction Stop
+      if ($standardStart.ExitCode -eq 1056 -and $serviceAfterStartAttempt.Status -eq 'Running') {
+        throw 'PostgreSQL started between the final Stopped-state check and the standard-user StartService request (SCM error 1056). This is a service-state race; the standard-user permission probe is inconclusive.'
+      }
       throw "A standard Windows user could not start OmniKesPostgreSQL from the confirmed Stopped state (sc.exe exit $($standardStart.ExitCode), resulting state $($serviceAfterStartAttempt.Status))."
     }
     $pgPortForStandardUser = (Get-Content -LiteralPath $portFile -Raw).Trim()
