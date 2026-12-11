@@ -1,6 +1,6 @@
 name: Windows launcher full lifecycle validation
 concurrency:
-  group: windows-launcher-lifecycle-\${{ github.ref }}
+  group: windows-launcher-lifecycle-${{ github.ref }}
   cancel-in-progress: true
 # Full Windows package + installation test. Run manually and for the licensing PR.
 on:
@@ -30,7 +30,7 @@ jobs:
       - name: Checkout selected branch
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
+          ref: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -59,8 +59,8 @@ jobs:
         with:
           name: OmniKes-Windows-Launcher-Lifecycle-Diagnostics
           path: |
-            \${{ runner.temp }}\omnikes-installer-lifecycle.log
-            \${{ runner.temp }}\omnikes-uninstall-*.log
-            \${{ runner.temp }}\omnikes-uninstall-diagnostics\**
+            ${{ runner.temp }}\omnikes-installer-lifecycle.log
+            ${{ runner.temp }}\omnikes-uninstall-*.log
+            ${{ runner.temp }}\omnikes-uninstall-diagnostics\**
           if-no-files-found: warn
           retention-days: 14
