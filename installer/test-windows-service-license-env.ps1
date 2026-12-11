@@ -47,12 +47,21 @@ try {
 
     $envPath = Join-Path $tempRoot 'app.env'
     $key = [Convert]::ToBase64String([byte[]](0..43))
+    function Set-LicenseTestEnvironment([string]$Path, [string[]]$Lines) {
+        [IO.File]::WriteAllLines($Path, $Lines, (New-Object Text.UTF8Encoding($false)))
+    }
     @(
         '# generated installer environment'
         'DATABASE_URL=postgresql://local-user:must-not-be-forwarded@127.0.0.1:5433/omnikes'
         'OMNIKES_LICENSE_API_URL="https://licenses.omnikes.com/"'
         "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI='$key'"
-    ) | Set-Content -Path $envPath -Encoding UTF8
+    ) | ForEach-Object { $_ } | Out-Null
+    Set-LicenseTestEnvironment $envPath @(
+        '# generated installer environment'
+        'DATABASE_URL=postgresql://local-user:must-not-be-forwarded@127.0.0.1:5433/omnikes'
+        'OMNIKES_LICENSE_API_URL="https://licenses.omnikes.com/"'
+        "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI='$key'"
+    )
     $writtenApiLine = [IO.File]::ReadAllLines($envPath) | Where-Object { $_.StartsWith('OMNIKES_LICENSE_API_URL=') } | Select-Object -First 1
     if ($writtenApiLine -cne 'OMNIKES_LICENSE_API_URL="https://licenses.omnikes.com/"') {
         throw 'The positive HTTPS fixture was not written exactly as expected (line length: ' + $writtenApiLine.Length + ').'
@@ -66,20 +75,20 @@ try {
     if ($environment['DATABASE_URL'] -ne 'postgresql://existing-secret@localhost/db') { throw 'The service changed the pre-existing database environment value.' }
     if ($environment.Count -ne 3) { throw 'The service forwarded unexpected environment variables.' }
 
-    Set-Content -Path $envPath -Value 'DATABASE_URL=postgresql://secret@localhost/db' -Encoding UTF8
+    Set-LicenseTestEnvironment $envPath @('DATABASE_URL=postgresql://secret@localhost/db')
     $emptyEnvironment = New-Object Collections.Specialized.StringDictionary
     Invoke-LicenseConfiguration $method $emptyEnvironment $envPath
     if ($emptyEnvironment.Count -ne 0) { throw 'Absent central-license settings must not add environment variables.' }
 
-    Set-Content -Path $envPath -Value @('OMNIKES_LICENSE_API_URL=http://licenses.omnikes.com', "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key") -Encoding UTF8
+    Set-LicenseTestEnvironment $envPath @('OMNIKES_LICENSE_API_URL=http://licenses.omnikes.com', "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key")
     Assert-LicenseConfigurationRejected $method $envPath 'A non-HTTPS license API URL must be rejected.'
-    Set-Content -Path $envPath -Value 'OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com' -Encoding UTF8
+    Set-LicenseTestEnvironment $envPath @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com')
     Assert-LicenseConfigurationRejected $method $envPath 'An incomplete central-license configuration must be rejected.'
-    Set-Content -Path $envPath -Value @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com', 'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=not-base64') -Encoding UTF8
+    Set-LicenseTestEnvironment $envPath @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com', 'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=not-base64')
     Assert-LicenseConfigurationRejected $method $envPath 'A malformed public SPKI key must be rejected.'
-    Set-Content -Path $envPath -Value @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com', 'OMNIKES_LICENSE_API_URL=https://duplicate.omnikes.com', "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key") -Encoding UTF8
+    Set-LicenseTestEnvironment $envPath @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com', 'OMNIKES_LICENSE_API_URL=https://duplicate.omnikes.com', "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key")
     Assert-LicenseConfigurationRejected $method $envPath 'Duplicate API URL settings must be rejected.'
-    Set-Content -Path $envPath -Value @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com', "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key", "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key") -Encoding UTF8
+    Set-LicenseTestEnvironment $envPath @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com', "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key", "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key")
     Assert-LicenseConfigurationRejected $method $envPath 'Duplicate public key settings must be rejected.'
 
     $sourceText = [IO.File]::ReadAllText($source)
