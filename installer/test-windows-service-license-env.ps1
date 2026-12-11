@@ -13,8 +13,8 @@ try {
     $serviceAssembly = Join-Path $tempRoot 'OmniKesService.Test.exe'
     & $csc /nologo /target:exe /out:$serviceAssembly /reference:System.dll /reference:System.Core.dll /reference:System.ServiceProcess.dll /reference:System.Security.dll $source
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $serviceAssembly)) { throw 'Could not compile the Windows service for its configuration regression test.' }
-    [Reflection.Assembly]::LoadFrom($serviceAssembly) | Out-Null
-    $serviceType = [AppDomain]::CurrentDomain.GetAssemblies() | ForEach-Object { $_.GetType('OmniKesApplicationService', $false) } | Where-Object { $_ -ne $null } | Select-Object -First 1
+    $loadedAssembly = [Reflection.Assembly]::LoadFrom($serviceAssembly)
+    $serviceType = $loadedAssembly.GetType('OmniKesApplicationService', $false)
     if (-not $serviceType) { throw 'OmniKesApplicationService type was not loaded.' }
     $method = $serviceType.GetMethod('ApplyCentralLicenseConfiguration', [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static)
     if (-not $method) { throw 'Central license .env configuration method was not found.' }
@@ -40,6 +40,10 @@ try {
         'OMNIKES_LICENSE_API_URL="https://licenses.omnikes.com/"'
         "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI='$key'"
     ) | Set-Content -Path $envPath -Encoding UTF8
+    $writtenApiLine = [IO.File]::ReadAllLines($envPath) | Where-Object { $_.StartsWith('OMNIKES_LICENSE_API_URL=') } | Select-Object -First 1
+    if ($writtenApiLine -cne 'OMNIKES_LICENSE_API_URL="https://licenses.omnikes.com/"') {
+        throw 'The positive HTTPS fixture was not written exactly as expected (line length: ' + $writtenApiLine.Length + ').'
+    }
 
     $environment = New-Object Collections.Specialized.StringDictionary
     $environment['DATABASE_URL'] = 'postgresql://existing-secret@localhost/db'
