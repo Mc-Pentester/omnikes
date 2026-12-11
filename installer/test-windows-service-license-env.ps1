@@ -31,6 +31,12 @@ try {
     )
     if (-not $method) { throw 'Central license .env reader was not found.' }
 
+    function Invoke-LicenseConfigurationReader([Reflection.MethodInfo]$Reader, [string]$Path) {
+        $arguments = New-Object object[] 1
+        $arguments[0] = [string]$Path
+        return $Reader.Invoke($null, $arguments)
+    }
+
     $envPath = Join-Path $tempRoot 'app.env'
     $key = [Convert]::ToBase64String([byte[]](0..63))
     @(
@@ -40,7 +46,7 @@ try {
         "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI='$key'"
     ) | Set-Content -Path $envPath -Encoding UTF8
 
-    $configuration = $method.Invoke($null, @($envPath))
+    $configuration = (Invoke-LicenseConfigurationReader $method $envPath)
     if (-not $configuration) { throw 'Valid central-license configuration was rejected.' }
     if ($configuration.ApiUrl -ne 'https://licenses.omnikes.com') { throw 'API URL was not parsed correctly.' }
     if ($configuration.PublicKeySpki -ne $key) { throw 'Public SPKI key was not parsed correctly.' }
