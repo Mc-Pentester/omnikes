@@ -180,32 +180,37 @@ internal sealed class OmniKesApplicationService : ServiceBase
 
         string apiUrl = null;
         string publicKeySpki = null;
-        foreach (string rawLine in File.ReadAllLines(envPath, Encoding.UTF8))
+        // StreamReader detects UTF BOMs; strip any residual marker defensively.
+        using (StreamReader reader = new StreamReader(envPath, Encoding.UTF8, true))
         {
-            string line = rawLine.Trim();
-            if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
-            int separator = line.IndexOf('=');
-            if (separator <= 0) continue;
-
-            string key = line.Substring(0, separator).Trim();
-            if (key != "OMNIKES_LICENSE_API_URL" &&
-                key != "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI") continue;
-
-            string value = line.Substring(separator + 1).Trim();
-            if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
-                value = value.Substring(1, value.Length - 2);
-            else if (value.Length >= 2 && value[0] == '\'' && value[value.Length - 1] == '\'')
-                value = value.Substring(1, value.Length - 2);
-
-            if (key == "OMNIKES_LICENSE_API_URL")
+            string rawLine;
+            while ((rawLine = reader.ReadLine()) != null)
             {
-                if (apiUrl != null) throw new InvalidOperationException("Duplicate central license API URL configuration.");
-                apiUrl = value;
-            }
-            else
-            {
-                if (publicKeySpki != null) throw new InvalidOperationException("Duplicate central license public key configuration.");
-                publicKeySpki = value;
+                string line = rawLine.Trim().TrimStart((char)0xFEFF).Trim();
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                int separator = line.IndexOf('=');
+                if (separator <= 0) continue;
+
+                string key = line.Substring(0, separator).Trim().TrimStart((char)0xFEFF);
+                if (key != "OMNIKES_LICENSE_API_URL" &&
+                    key != "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI") continue;
+
+                string value = line.Substring(separator + 1).Trim().TrimStart((char)0xFEFF).Trim();
+                if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
+                    value = value.Substring(1, value.Length - 2).Trim();
+                else if (value.Length >= 2 && value[0] == (char)39 && value[value.Length - 1] == (char)39)
+                    value = value.Substring(1, value.Length - 2).Trim();
+
+                if (key == "OMNIKES_LICENSE_API_URL")
+                {
+                    if (apiUrl != null) throw new InvalidOperationException("Duplicate central license API URL configuration.");
+                    apiUrl = value;
+                }
+                else
+                {
+                    if (publicKeySpki != null) throw new InvalidOperationException("Duplicate central license public key configuration.");
+                    publicKeySpki = value;
+                }
             }
         }
 
