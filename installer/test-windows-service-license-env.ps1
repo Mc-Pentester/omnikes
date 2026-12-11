@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 
 $source = Join-Path $PSScriptRoot 'OmniKesService.cs'
-Add-Type -Path $source
+Add-Type -Path $source -ReferencedAssemblies @('System.dll', 'System.Core.dll', 'System.ServiceProcess.dll', 'System.Security.dll')
 
 $serviceType = [AppDomain]::CurrentDomain.GetAssemblies() |
     ForEach-Object { $_.GetType('OmniKesApplicationService', $false) } |
