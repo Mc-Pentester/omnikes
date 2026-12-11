@@ -3,34 +3,34 @@ $ErrorActionPreference = 'Stop'
 
 $source = Join-Path $PSScriptRoot 'OmniKesService.cs'
 $cscCandidates = @(
-    (Join-Path $env:WINDIR 'Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe'),
-    (Join-Path $env:WINDIR 'Microsoft.NET\\Framework\\v4.0.30319\\csc.exe')
+    (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'),
+    (Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe')
 ) | Where-Object { Test-Path $_ }
 $csc = $cscCandidates | Select-Object -First 1
 if (-not $csc) { throw 'The .NET Framework C# compiler is required for the service regression test.' }
 
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('omnikes-license-env-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tempRoot | Out-Null
-$serviceAssembly = Join-Path $tempRoot 'OmniKesService.Test.exe'
-& $csc /nologo /target:exe /out:$serviceAssembly /reference:System.dll /reference:System.Core.dll /reference:System.ServiceProcess.dll /reference:System.Security.dll $source
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path $serviceAssembly)) {
-    throw 'Could not compile the Windows service for its configuration regression test.'
-}
-[Reflection.Assembly]::LoadFrom($serviceAssembly) | Out-Null
-
-$serviceType = [AppDomain]::CurrentDomain.GetAssemblies() |
-    ForEach-Object { $_.GetType('OmniKesApplicationService', $false) } |
-    Where-Object { $_ -ne $null } |
-    Select-Object -First 1
-if (-not $serviceType) { throw 'OmniKesApplicationService type was not loaded.' }
-
-$method = $serviceType.GetMethod(
-    'ReadCentralLicenseConfiguration',
-    [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
-)
-if (-not $method) { throw 'Central license .env reader was not found.' }
-
 try {
+    $serviceAssembly = Join-Path $tempRoot 'OmniKesService.Test.exe'
+    & $csc /nologo /target:exe /out:$serviceAssembly /reference:System.dll /reference:System.Core.dll /reference:System.ServiceProcess.dll /reference:System.Security.dll $source
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $serviceAssembly)) {
+        throw 'Could not compile the Windows service for its configuration regression test.'
+    }
+    [Reflection.Assembly]::LoadFrom($serviceAssembly) | Out-Null
+
+    $serviceType = [AppDomain]::CurrentDomain.GetAssemblies() |
+        ForEach-Object { $_.GetType('OmniKesApplicationService', $false) } |
+        Where-Object { $_ -ne $null } |
+        Select-Object -First 1
+    if (-not $serviceType) { throw 'OmniKesApplicationService type was not loaded.' }
+
+    $method = $serviceType.GetMethod(
+        'ReadCentralLicenseConfiguration',
+        [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
+    )
+    if (-not $method) { throw 'Central license .env reader was not found.' }
+
     $envPath = Join-Path $tempRoot 'app.env'
     $key = [Convert]::ToBase64String([byte[]](0..63))
     @(
@@ -62,12 +62,11 @@ try {
     if ($method.Invoke($null, @($envPath))) { throw 'A malformed public SPKI key must be rejected.' }
 
     $sourceText = [IO.File]::ReadAllText($source)
-    if ($sourceText -match 'env\\["DATABASE_URL"\\]\\s*=') {
-        if ($sourceText -match 'env\["DATABASE_URL"\]\s*=') {
-            throw 'The service must not forward the database URL to Node.js.'
-        }
-        if ($sourceText -notmatch 'env\["OMNIKES_LICENSE_API_URL"\]\s*=\s*licenseConfiguration\.ApiUrl' -or
-            $sourceText -notmatch 'env\["OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI"\]\s*=\s*licenseConfiguration\.PublicKeySpki') {
+    if ([regex]::IsMatch($sourceText, 'env\["DATABASE_URL"\]\s*=')) {
+        throw 'The service must not forward the database URL to Node.js.'
+    }
+    if (-not [regex]::IsMatch($sourceText, 'env\["OMNIKES_LICENSE_API_URL"\]\s*=\s*licenseConfiguration\.ApiUrl') -or
+        -not [regex]::IsMatch($sourceText, 'env\["OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI"\]\s*=\s*licenseConfiguration\.PublicKeySpki')) {
         throw 'The service must forward both validated central-license settings to Node.js.'
     }
 
