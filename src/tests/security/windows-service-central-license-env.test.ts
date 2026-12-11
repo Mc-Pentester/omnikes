@@ -14,7 +14,7 @@ describe('Windows service central-license environment forwarding', () => {
 
   it('rejects partial or malformed central-license configuration without importing other secrets', () => {
     expect(source).toContain('Central license configuration is incomplete');
-    expect(source).toContain('parsedUrl.Scheme != Uri.UriSchemeHttps');
+    expect(source).toContain('String.Equals(parsedUrl.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)');
     expect(source).toContain('keyBytes.Length != 44');
     expect(source).not.toContain('OMNIKES_LICENSE_ED25519_PRIVATE_KEY');
     expect(source).not.toContain('env.Add(');
