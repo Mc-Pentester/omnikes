@@ -220,9 +220,13 @@ internal sealed class OmniKesApplicationService : ServiceBase
         if (!hasApiUrl || !hasPublicKey)
             throw new InvalidOperationException("Central license configuration is incomplete; both the HTTPS API URL and Ed25519 public key are required.");
 
-        string normalizedApiUrl = apiUrl.Trim().Trim('"').Trim((char)39);
+        string normalizedApiUrl = apiUrl.Trim().Trim((char)0xFEFF).Trim().Trim('"').Trim((char)39).Trim();
         if (!normalizedApiUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Central license API URL must begin with the HTTPS scheme.");
+        {
+            int firstCharacter = normalizedApiUrl.Length == 0 ? -1 : (int)normalizedApiUrl[0];
+            throw new InvalidOperationException("Central license API URL must begin with the HTTPS scheme (value length: " +
+                normalizedApiUrl.Length + ", first character code: " + firstCharacter + ").");
+        }
         Uri parsedUrl;
         if (!Uri.TryCreate(normalizedApiUrl, UriKind.Absolute, out parsedUrl))
             throw new InvalidOperationException("Central license API URL is not a valid absolute URL.");
