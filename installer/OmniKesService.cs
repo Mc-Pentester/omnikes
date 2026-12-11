@@ -126,6 +126,24 @@ internal sealed class OmniKesApplicationService : ServiceBase
             env["OMNIKES_INSTALLATION_ID"] = identity.InstallationId;
             env["OMNIKES_INSTALLATION_FINGERPRINT"] = identity.Fingerprint;
             env["OMNIKES_INSTALLATION_SECRET"] = identity.Secret;
+
+            // Read only the two public central-license settings. The .env file also
+            // contains the local database password and must never be copied wholesale.
+            CentralLicenseConfiguration licenseConfiguration =
+                ReadCentralLicenseConfiguration(Path.Combine(app, ".env"));
+            if (licenseConfiguration != null)
+            {
+                env["OMNIKES_LICENSE_API_URL"] = licenseConfiguration.ApiUrl;
+                env["OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI"] = licenseConfiguration.PublicKeySpki;
+                WriteLog("Central license verification configuration loaded for the application process.");
+            }
+            else
+            {
+                env.Remove("OMNIKES_LICENSE_API_URL");
+                env.Remove("OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI");
+                WriteLog("Central license verification configuration is absent or incomplete; activation will report not configured.");
+            }
+
             env["PORT"] = appPort.ToString();
             env["NODE_OPTIONS"] = "";
             Directory.CreateDirectory(env["OMNIKES_CACHE_DIR"]);
@@ -164,6 +182,62 @@ internal sealed class OmniKesApplicationService : ServiceBase
         {
             WriteLog("FATAL application service startup/runtime error: " + error);
             if (!stopping) Environment.Exit(1);
+        }
+    }
+
+    private static CentralLicenseConfiguration ReadCentralLicenseConfiguration(string envPath)
+    {
+        if (!File.Exists(envPath)) return null;
+
+        string apiUrl = null;
+        string publicKeySpki = null;
+        string[] lines = File.ReadAllLines(envPath, Encoding.UTF8);
+        foreach (string rawLine in lines)
+        {
+            string line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+            int separator = line.IndexOf('=');
+            if (separator <= 0) continue;
+
+            string name = line.Substring(0, separator).Trim();
+            if (name != "OMNIKES_LICENSE_API_URL" &&
+                name != "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI") continue;
+
+            string value = line.Substring(separator + 1).Trim();
+            if (value.Length >= 2 &&
+                ((value[0] == '"' && value[value.Length - 1] == '"') ||
+                 (value[0] == '\'' && value[value.Length - 1] == '\'')))
+                value = value.Substring(1, value.Length - 2);
+
+            if (name == "OMNIKES_LICENSE_API_URL") apiUrl = value;
+            else publicKeySpki = value;
+        }
+
+        Uri parsedUrl;
+        if (String.IsNullOrWhiteSpace(apiUrl) ||
+            !Uri.TryCreate(apiUrl, UriKind.Absolute, out parsedUrl) ||
+            (parsedUrl.Scheme != Uri.UriSchemeHttps && parsedUrl.Scheme != Uri.UriSchemeHttp) ||
+            String.IsNullOrWhiteSpace(publicKeySpki)) return null;
+
+        try
+        {
+            byte[] keyBytes = Convert.FromBase64String(publicKeySpki);
+            if (keyBytes.Length < 32) return null;
+        }
+        catch (FormatException) { return null; }
+
+        return new CentralLicenseConfiguration(apiUrl, publicKeySpki);
+    }
+
+    private sealed class CentralLicenseConfiguration
+    {
+        public readonly string ApiUrl;
+        public readonly string PublicKeySpki;
+
+        public CentralLicenseConfiguration(string apiUrl, string publicKeySpki)
+        {
+            ApiUrl = apiUrl;
+            PublicKeySpki = publicKeySpki;
         }
     }
 
