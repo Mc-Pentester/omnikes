@@ -30,6 +30,11 @@ function Install-OmniKes {
   Assert (Test-Path $portFile) 'PostgreSQL port file is missing.'
   Assert (Test-Path $appPortFile) 'Application port file is missing.'
   Assert (Test-Path $passwordFile) 'PostgreSQL password file is missing.'
+  $applicationEnv = Join-Path $installDir 'app\.env'
+  Assert (Test-Path -LiteralPath $applicationEnv) 'The installer did not create the protected application environment file.'
+  $applicationEnvText = Get-Content -LiteralPath $applicationEnv -Raw
+  Assert ($applicationEnvText.Contains('OMNIKES_LICENSE_API_URL="https://licenses.omnikes.com"')) 'The installed app environment is missing the packaged central license API URL.'
+  Assert ($applicationEnvText.Contains('OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI="MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="')) 'The installed app environment is missing the packaged central license SPKI public key.'
   Assert (Test-Path -LiteralPath $licenseLog) "The installer did not persist the license acceptance record at expected path: $licenseLog."
   $licenseRecord = Get-Content -LiteralPath $licenseLog -Raw
   Assert ($licenseRecord.Contains('ContractVersion=1.0')) 'The license acceptance record has no contract version.'
