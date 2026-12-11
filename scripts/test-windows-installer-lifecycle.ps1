@@ -54,6 +54,48 @@ function Stop-OmniKesServer {
   Start-Sleep -Seconds 2
 }
 
+function Write-ApplicationServiceDiagnostics([string]$Reason) {
+  $lines = New-Object System.Collections.Generic.List[string]
+  $lines.Add("=== APPLICATION SERVICE FAILURE DIAGNOSTICS: $Reason ===")
+  $service = Get-CimInstance Win32_Service -Filter "Name='OmniKesApplication'" -ErrorAction SilentlyContinue
+  if ($service) {
+    $lines.Add(("Win32_Service: State={0}; StartMode={1}; StartName={2}; ExitCode={3}; ServiceSpecificExitCode={4}; ProcessId={5}; PathName={6}" -f $service.State, $service.StartMode, $service.StartName, $service.ExitCode, $service.ServiceSpecificExitCode, $service.ProcessId, $service.PathName))
+  } else {
+    $lines.Add('Win32_Service: NOT FOUND')
+  }
+  foreach ($command in @('queryex', 'qc')) {
+    $output = & (Join-Path $env:WINDIR 'System32\sc.exe') $command OmniKesApplication 2>&1
+    $code = $LASTEXITCODE
+    $lines.Add("sc.exe $command exit=$code")
+    foreach ($line in @($output)) { $lines.Add([string]$line) }
+  }
+  $serviceLog = Join-Path $programDataRoot 'logs\application-service.log'
+  if (Test-Path -LiteralPath $serviceLog) {
+    $lines.Add("--- $serviceLog ---")
+    foreach ($line in @(Get-Content -LiteralPath $serviceLog -Tail 120 -ErrorAction SilentlyContinue)) { $lines.Add([string]$line) }
+  } else {
+    $lines.Add("Application service log not found: $serviceLog")
+  }
+  $since = (Get-Date).AddMinutes(-15)
+  foreach ($logName in @('System', 'Application')) {
+    try {
+      $events = Get-WinEvent -FilterHashtable @{ LogName = $logName; StartTime = $since } -MaxEvents 100 -ErrorAction Stop |
+        Where-Object {
+          $_.ProviderName -match 'Service Control Manager|\.NET Runtime|Application Error|Windows Error Reporting' -or
+          $_.Message -match 'OmniKesApplication|OmniKesService'
+        } | Select-Object -First 30
+      foreach ($event in $events) {
+        $lines.Add(("EVENT Log={0}; Provider={1}; Id={2}; Level={3}; Time={4}; Message={5}" -f $logName, $event.ProviderName, $event.Id, $event.LevelDisplayName, $event.TimeCreated.ToString('o'), $event.Message))
+      }
+    } catch {
+      $lines.Add("Could not read $logName event log: $($_.Exception.Message)")
+    }
+  }
+  $lines.Add('=== END APPLICATION SERVICE FAILURE DIAGNOSTICS ===')
+  foreach ($line in $lines) { Write-Host $line }
+  Add-Content -LiteralPath $logFile -Value $lines -Encoding UTF8
+}
+
 function Invoke-Psql([string]$Sql) {
   $port = (Get-Content -LiteralPath $portFile -Raw).Trim()
   $password = (Get-Content -LiteralPath $passwordFile -Raw).Trim()
@@ -166,7 +208,13 @@ try {
     $adminIdentity = (& whoami.exe 2>&1 | Out-String).Trim()
     $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
     if ($appServiceState.Status -ne 'Running') {
-      Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      try {
+        Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      } catch {
+        $startError = $_
+        Write-ApplicationServiceDiagnostics ("Start-Service after PostgreSQL standard-user restart failed: " + $startError.Exception.ToString())
+        throw ("Could not recover OmniKesApplication after PostgreSQL restart. " + $startError.Exception.ToString())
+      }
     }
     $appRecovered = $false
     for ($attempt = 0; $attempt -lt 90; $attempt++) {
