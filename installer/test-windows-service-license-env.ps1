@@ -2,7 +2,21 @@
 $ErrorActionPreference = 'Stop'
 
 $source = Join-Path $PSScriptRoot 'OmniKesService.cs'
-Add-Type -Path $source -ReferencedAssemblies @('System.dll', 'System.Core.dll', 'System.ServiceProcess.dll', 'System.Security.dll')
+$cscCandidates = @(
+    (Join-Path $env:WINDIR 'Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe'),
+    (Join-Path $env:WINDIR 'Microsoft.NET\\Framework\\v4.0.30319\\csc.exe')
+) | Where-Object { Test-Path $_ }
+$csc = $cscCandidates | Select-Object -First 1
+if (-not $csc) { throw 'The .NET Framework C# compiler is required for the service regression test.' }
+
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('omnikes-license-env-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $tempRoot | Out-Null
+$serviceAssembly = Join-Path $tempRoot 'OmniKesService.Test.exe'
+& $csc /nologo /target:exe /out:$serviceAssembly /reference:System.dll /reference:System.Core.dll /reference:System.ServiceProcess.dll /reference:System.Security.dll $source
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $serviceAssembly)) {
+    throw 'Could not compile the Windows service for its configuration regression test.'
+}
+[Reflection.Assembly]::LoadFrom($serviceAssembly) | Out-Null
 
 $serviceType = [AppDomain]::CurrentDomain.GetAssemblies() |
     ForEach-Object { $_.GetType('OmniKesApplicationService', $false) } |
@@ -16,8 +30,6 @@ $method = $serviceType.GetMethod(
 )
 if (-not $method) { throw 'Central license .env reader was not found.' }
 
-$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('omnikes-license-env-' + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $tempRoot | Out-Null
 try {
     $envPath = Join-Path $tempRoot 'app.env'
     $key = [Convert]::ToBase64String([byte[]](0..63))
@@ -42,6 +54,12 @@ try {
 
     Set-Content -Path $envPath -Value 'OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com' -Encoding UTF8
     if ($method.Invoke($null, @($envPath))) { throw 'An incomplete central-license configuration must be rejected.' }
+
+    Set-Content -Path $envPath -Value @(
+        'OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com'
+        'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=not-base64'
+    ) -Encoding UTF8
+    if ($method.Invoke($null, @($envPath))) { throw 'A malformed public SPKI key must be rejected.' }
 
     if ($sourceText = [IO.File]::ReadAllText($source)) {
         if ($sourceText -match 'env\["DATABASE_URL"\]\s*=') {
