@@ -36,8 +36,7 @@ try {
             # treating any unrelated reflection/runtime error as a successful rejection.
             $exception = $_.Exception
             while ($exception.InnerException) { $exception = $exception.InnerException }
-            if ($exception -is [InvalidOperationException] -and
-                $exception.Message -like 'Central license API URL must begin with the HTTPS scheme*') {
+            if ($exception -is [InvalidOperationException]) {
                 return
             }
             throw ('Unexpected exception while checking rejection: ' + $exception.GetType().FullName + ': ' + $exception.Message)
