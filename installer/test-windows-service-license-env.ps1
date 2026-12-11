@@ -1,0 +1,73 @@
+# Regression test for the Windows service's narrowly scoped .env reader.
+$ErrorActionPreference = 'Stop'
+$source = Join-Path $PSScriptRoot 'OmniKesService.cs'
+$cscCandidates = @(
+    (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'),
+    (Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe')
+) | Where-Object { Test-Path $_ }
+$csc = $cscCandidates | Select-Object -First 1
+if (-not $csc) { throw 'The .NET Framework C# compiler is required for the service regression test.' }
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('omnikes-license-env-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $tempRoot | Out-Null
+try {
+    $serviceAssembly = Join-Path $tempRoot 'OmniKesService.Test.exe'
+    & $csc /nologo /target:exe /out:$serviceAssembly /reference:System.dll /reference:System.Core.dll /reference:System.ServiceProcess.dll /reference:System.Security.dll $source
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $serviceAssembly)) { throw 'Could not compile the Windows service for its configuration regression test.' }
+    [Reflection.Assembly]::LoadFrom($serviceAssembly) | Out-Null
+    $serviceType = [AppDomain]::CurrentDomain.GetAssemblies() | ForEach-Object { $_.GetType('OmniKesApplicationService', $false) } | Where-Object { $_ -ne $null } | Select-Object -First 1
+    if (-not $serviceType) { throw 'OmniKesApplicationService type was not loaded.' }
+    $method = $serviceType.GetMethod('ApplyCentralLicenseConfiguration', [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static)
+    if (-not $method) { throw 'Central license .env configuration method was not found.' }
+
+    function Invoke-LicenseConfiguration([Reflection.MethodInfo]$Reader, [Collections.Specialized.StringDictionary]$Environment, [string]$Path) {
+        $arguments = New-Object object[] 2
+        $arguments[0] = $Environment
+        $arguments[1] = [string]$Path
+        $Reader.Invoke($null, $arguments)
+    }
+    function Assert-LicenseConfigurationRejected([Reflection.MethodInfo]$Reader, [string]$Path, [string]$Reason) {
+        $environment = New-Object Collections.Specialized.StringDictionary
+        try { Invoke-LicenseConfiguration $Reader $environment $Path }
+        catch [Reflection.TargetInvocationException] { return }
+        throw $Reason
+    }
+
+    $envPath = Join-Path $tempRoot 'app.env'
+    $key = [Convert]::ToBase64String([byte[]](0..43))
+    @(
+        '# generated installer environment'
+        'DATABASE_URL=postgresql://local-user:must-not-be-forwarded@127.0.0.1:5433/omnikes'
+        'OMNIKES_LICENSE_API_URL="https://licenses.omnikes.com/"'
+        "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI='$key'"
+    ) | Set-Content -Path $envPath -Encoding UTF8
+
+    $environment = New-Object Collections.Specialized.StringDictionary
+    $environment['DATABASE_URL'] = 'postgresql://existing-secret@localhost/db'
+    Invoke-LicenseConfiguration $method $environment $envPath
+    if ($environment['OMNIKES_LICENSE_API_URL'] -ne 'https://licenses.omnikes.com') { throw 'API URL was not parsed and normalized correctly.' }
+    if ($environment['OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI'] -ne $key) { throw 'Public SPKI key was not forwarded correctly.' }
+    if ($environment['DATABASE_URL'] -ne 'postgresql://existing-secret@localhost/db') { throw 'The service changed the pre-existing database environment value.' }
+    if ($environment.Count -ne 3) { throw 'The service forwarded unexpected environment variables.' }
+
+    Set-Content -Path $envPath -Value 'DATABASE_URL=postgresql://secret@localhost/db' -Encoding UTF8
+    $emptyEnvironment = New-Object Collections.Specialized.StringDictionary
+    Invoke-LicenseConfiguration $method $emptyEnvironment $envPath
+    if ($emptyEnvironment.Count -ne 0) { throw 'Absent central-license settings must not add environment variables.' }
+
+    Set-Content -Path $envPath -Value @('OMNIKES_LICENSE_API_URL=http://licenses.omnikes.com', "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key") -Encoding UTF8
+    Assert-LicenseConfigurationRejected $method $envPath 'A non-HTTPS license API URL must be rejected.'
+    Set-Content -Path $envPath -Value 'OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com' -Encoding UTF8
+    Assert-LicenseConfigurationRejected $method $envPath 'An incomplete central-license configuration must be rejected.'
+    Set-Content -Path $envPath -Value @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com', 'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=not-base64') -Encoding UTF8
+    Assert-LicenseConfigurationRejected $method $envPath 'A malformed public SPKI key must be rejected.'
+    Set-Content -Path $envPath -Value @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com', 'OMNIKES_LICENSE_API_URL=https://duplicate.omnikes.com', "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key") -Encoding UTF8
+    Assert-LicenseConfigurationRejected $method $envPath 'Duplicate API URL settings must be rejected.'
+    Set-Content -Path $envPath -Value @('OMNIKES_LICENSE_API_URL=https://licenses.omnikes.com', "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key", "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI=$key") -Encoding UTF8
+    Assert-LicenseConfigurationRejected $method $envPath 'Duplicate public key settings must be rejected.'
+
+    $sourceText = [IO.File]::ReadAllText($source)
+    if ([regex]::IsMatch($sourceText, 'env\["DATABASE_URL"\]\s*=')) { throw 'The service must not forward the database URL to Node.js.' }
+    if (-not $sourceText.Contains('ApplyCentralLicenseConfiguration(env, Path.Combine(app, ".env"))')) { throw 'The validated configuration method is not connected to the Node.js process environment.' }
+    Write-Host 'PASS: Windows service central-license parsing, validation, optional mode, duplicate rejection, and environment isolation.'
+}
+finally { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
