@@ -46,6 +46,10 @@ jobs:
         run: choco install innosetup --yes --no-progress
       - name: Build Windows offline package from selected branch
         shell: powershell
+        env:
+          # Non-production fixture: exercises both installer settings without using a signing secret.
+          OMNIKES_LICENSE_API_URL: https://licenses.omnikes.com
+          OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI: MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
         run: npm run package:windows
       - name: Run complete Windows installation and launcher lifecycle
         shell: powershell
