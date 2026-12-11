@@ -27,8 +27,21 @@ try {
     }
     function Assert-LicenseConfigurationRejected([Reflection.MethodInfo]$Reader, [string]$Path, [string]$Reason) {
         $environment = New-Object Collections.Specialized.StringDictionary
-        try { Invoke-LicenseConfiguration $Reader $environment $Path }
-        catch [Reflection.TargetInvocationException] { return }
+        try {
+            Invoke-LicenseConfiguration $Reader $environment $Path
+        }
+        catch {
+            # PowerShell may wrap MethodInfo.Invoke failures in MethodInvocationException.
+            # Unwrap the chain and verify the actual C# validation failure, rather than
+            # treating any unrelated reflection/runtime error as a successful rejection.
+            $exception = $_.Exception
+            while ($exception.InnerException) { $exception = $exception.InnerException }
+            if ($exception -is [InvalidOperationException] -and
+                $exception.Message -like 'Central license API URL must begin with the HTTPS scheme*') {
+                return
+            }
+            throw ('Unexpected exception while checking rejection: ' + $exception.GetType().FullName + ': ' + $exception.Message)
+        }
         throw $Reason
     }
 
