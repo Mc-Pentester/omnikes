@@ -48,7 +48,7 @@ jobs:
 
       - name: Test Windows service central-license environment propagation
         shell: powershell
-        run: .\\installer\\test-windows-service-license-env.ps1
+        run: .\installer\test-windows-service-license-env.ps1
 
       - name: Install Inno Setup
         shell: powershell
