@@ -19,7 +19,6 @@ on:
       - 'src/services/central-license.service.ts'
       - 'src/services/license-clock.service.ts'
       - 'src/instrumentation.ts'
-      - '.github/workflows/windows-launcher-lifecycle-validation.yml'
 
 permissions:
   contents: read
