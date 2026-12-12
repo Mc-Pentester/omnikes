@@ -20,7 +20,7 @@ permissions:
   contents: read
 jobs:
   windows-launcher-lifecycle:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.head_ref == 'feat/central-installation-license-control' || github.head_ref == 'fix/windows-service-central-license-env'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.head_ref == 'feat/central-installation-license-control' || github.head_ref == 'fix/windows-service-central-license-env' || github.head_ref == 'fix/windows-lifecycle-license-config-assertions'
     name: Build and exercise installed OmniKes launcher
     runs-on: windows-latest
     timeout-minutes: 120
