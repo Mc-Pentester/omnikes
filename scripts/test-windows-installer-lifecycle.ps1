@@ -41,8 +41,8 @@ function Install-OmniKes {
   $hasExpectedLicenseKey = -not [string]::IsNullOrWhiteSpace($ExpectedLicensePublicKeySpki)
   Assert ($hasExpectedLicenseUrl -eq $hasExpectedLicenseKey) 'The lifecycle test must receive both expected central license values or neither.'
 
-  $hasInstalledLicenseUrl = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_API_URL="[^"]+"$'
-  $hasInstalledLicenseKey = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI="[^"]+"$'
+  $hasInstalledLicenseUrl = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_API_URL="[^"]+"(?:\r)?$'
+  $hasInstalledLicenseKey = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI="[^"]+"(?:\r)?$'
   Assert ($hasInstalledLicenseUrl -eq $hasInstalledLicenseKey) 'The installed app environment contains an incomplete central license configuration.'
 
   if ($hasExpectedLicenseUrl) {
