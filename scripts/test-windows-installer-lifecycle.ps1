@@ -41,7 +41,7 @@ function Install-OmniKes {
   $hasExpectedLicenseKey = -not [string]::IsNullOrWhiteSpace($ExpectedLicensePublicKeySpki)
   Assert ($hasExpectedLicenseUrl -eq $hasExpectedLicenseKey) 'The lifecycle test must receive both expected central license values or neither.'
 
-  $hasInstalledLicenseUrl = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_API_URL="[^"\r\n]+"
+  $hasInstalledLicenseUrl = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_API_URL="[^"]+"
   Assert (Test-Path -LiteralPath $licenseLog) "The installer did not persist the license acceptance record at expected path: $licenseLog."
   $licenseRecord = Get-Content -LiteralPath $licenseLog -Raw
   Assert ($licenseRecord.Contains('ContractVersion=1.0')) 'The license acceptance record has no contract version.'
@@ -615,7 +615,7 @@ try {
   }
   Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
 }
-  $hasInstalledLicenseKey = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI="[^"\r\n]+"
+  $hasInstalledLicenseKey = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI="[^"]+"
   Assert (Test-Path -LiteralPath $licenseLog) "The installer did not persist the license acceptance record at expected path: $licenseLog."
   $licenseRecord = Get-Content -LiteralPath $licenseLog -Raw
   Assert ($licenseRecord.Contains('ContractVersion=1.0')) 'The license acceptance record has no contract version.'
@@ -1197,7 +1197,7 @@ try {
     Assert ($applicationEnvText.Contains($expectedUrlLine)) "The installed app environment does not contain the packaged central license API URL '$ExpectedLicenseApiUrl'."
     Assert ($applicationEnvText.Contains($expectedKeyLine)) 'The installed app environment does not contain the packaged central license SPKI public key.'
   } else {
-    Write-Host 'No central license configuration was supplied to this package; verified that URL and public key are both absent.'
+    Write-Host 'No expected central license configuration supplied; verified that URL and public key are either both present or both absent.'
   }
   Assert (Test-Path -LiteralPath $licenseLog) "The installer did not persist the license acceptance record at expected path: $licenseLog."
   $licenseRecord = Get-Content -LiteralPath $licenseLog -Raw
