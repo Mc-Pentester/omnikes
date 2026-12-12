@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import worker, { signLicense } from "../src/index.ts";
+import worker, { parseLicenseRecord, signLicense } from "../src/index.ts";
 
 const allowRateLimit = { limit: async () => ({ success: true }) };
 const env = {
@@ -451,6 +451,44 @@ test("TOTP verification rejects malformed challenge identifiers before contactin
   } finally { globalThis.fetch = originalFetch; }
 });
 
+
+test("license RPC validation preserves a perpetual FREE subscription with a null expiry", () => {
+  const record = parseLicenseRecord({
+    installationId: "installation-key-123456",
+    organizationId: "11111111-1111-4111-8111-111111111111",
+    subscriptionId: "22222222-2222-4222-8222-222222222222",
+    planCode: "FREE",
+    subscriptionStatus: "FREE",
+    subscriptionExpiresAt: null,
+    maxInstallations: 3,
+  });
+
+  assert.equal(record.subscriptionExpiresAt, null);
+  assert.equal(record.maxInstallations, 3);
+});
+
+test("license RPC validation rejects an omitted expiry claim instead of signing it", () => {
+  assert.throws(() => parseLicenseRecord({
+    installationId: "installation-key-123456",
+    organizationId: "11111111-1111-4111-8111-111111111111",
+    subscriptionId: "22222222-2222-4222-8222-222222222222",
+    planCode: "FREE",
+    subscriptionStatus: "FREE",
+    maxInstallations: 3,
+  }), /LICENSE_RPC_RESPONSE_INVALID/);
+});
+
+test("license RPC validation rejects an invalid installation limit", () => {
+  assert.throws(() => parseLicenseRecord({
+    installationId: "installation-key-123456",
+    organizationId: "11111111-1111-4111-8111-111111111111",
+    subscriptionId: "22222222-2222-4222-8222-222222222222",
+    planCode: "FREE",
+    subscriptionStatus: "FREE",
+    subscriptionExpiresAt: null,
+    maxInstallations: 0,
+  }), /LICENSE_RPC_RESPONSE_INVALID/);
+});
 
 test("signed activation license includes the subscription installation limit", async () => {
   const { privateKey } = generateKeyPairSync("ed25519");
