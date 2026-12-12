@@ -144,6 +144,12 @@ function clientIp(request: Request): string {
 }
 
 async function signLicense(env: Env, record: LicenseRecord) {
+  if (!Number.isInteger(record.maxInstallations) || record.maxInstallations < 1 ||
+      !(record.subscriptionExpiresAt === null ||
+        (typeof record.subscriptionExpiresAt === "string" &&
+          Number.isFinite(Date.parse(record.subscriptionExpiresAt))))) {
+    throw new Error("LICENSE_RECORD_INVALID");
+  }
   const now = Math.floor(Date.now() / 1000);
   const capabilities = resolveLicenseCapabilities({
     planCode: record.planCode,
@@ -178,6 +184,8 @@ async function signLicense(env: Env, record: LicenseRecord) {
     iat: now,
     exp: expiresAt,
     offlineUntil,
+    subscriptionExpiresAt: record.subscriptionExpiresAt,
+    maxInstallations: record.maxInstallations,
   };
   const payload = b64url(new TextEncoder().encode(JSON.stringify(claims)));
   const key = await crypto.subtle.importKey(
