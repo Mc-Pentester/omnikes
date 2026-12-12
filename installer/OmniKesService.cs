@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
@@ -102,6 +103,11 @@ internal sealed class OmniKesApplicationService : ServiceBase
             start.RedirectStandardError = true;
             var env = start.EnvironmentVariables;
             env.Remove("DATABASE_URL");
+            // The service process does not load app/.env itself. Forward only the two
+            // public central-license settings; never import database credentials/secrets.
+            env.Remove("OMNIKES_LICENSE_API_URL");
+            env.Remove("OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI");
+            ApplyCentralLicenseConfiguration(env, Path.Combine(app, ".env"));
             // Preserve Next.js default 0.0.0.0 binding for optional LAN terminals;
             // the desktop WebView2 client still connects through 127.0.0.1.
             env.Remove("HOSTNAME");
@@ -165,6 +171,82 @@ internal sealed class OmniKesApplicationService : ServiceBase
             WriteLog("FATAL application service startup/runtime error: " + error);
             if (!stopping) Environment.Exit(1);
         }
+    }
+
+    private static void ApplyCentralLicenseConfiguration(StringDictionary environment, string envPath)
+    {
+        if (!File.Exists(envPath))
+            throw new FileNotFoundException("OmniKes application environment file is missing.", envPath);
+
+        string apiUrl = null;
+        string publicKeySpki = null;
+        // StreamReader detects UTF BOMs; strip any residual marker defensively.
+        using (StreamReader reader = new StreamReader(envPath, Encoding.UTF8, true))
+        {
+            string rawLine;
+            while ((rawLine = reader.ReadLine()) != null)
+            {
+                string line = rawLine.Trim().TrimStart((char)0xFEFF).Trim();
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                int separator = line.IndexOf('=');
+                if (separator <= 0) continue;
+
+                string key = line.Substring(0, separator).Trim().TrimStart((char)0xFEFF);
+                if (key != "OMNIKES_LICENSE_API_URL" &&
+                    key != "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI") continue;
+
+                string value = line.Substring(separator + 1).Trim().TrimStart((char)0xFEFF).Trim();
+                if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
+                    value = value.Substring(1, value.Length - 2).Trim();
+                else if (value.Length >= 2 && value[0] == (char)39 && value[value.Length - 1] == (char)39)
+                    value = value.Substring(1, value.Length - 2).Trim();
+
+                if (key == "OMNIKES_LICENSE_API_URL")
+                {
+                    if (apiUrl != null) throw new InvalidOperationException("Duplicate central license API URL configuration.");
+                    apiUrl = value;
+                }
+                else
+                {
+                    if (publicKeySpki != null) throw new InvalidOperationException("Duplicate central license public key configuration.");
+                    publicKeySpki = value;
+                }
+            }
+        }
+
+        bool hasApiUrl = !String.IsNullOrWhiteSpace(apiUrl);
+        bool hasPublicKey = !String.IsNullOrWhiteSpace(publicKeySpki);
+        if (!hasApiUrl && !hasPublicKey) return; // Central licensing remains optional for local-first installations.
+        if (!hasApiUrl || !hasPublicKey)
+            throw new InvalidOperationException("Central license configuration is incomplete; both the HTTPS API URL and Ed25519 public key are required.");
+
+        string normalizedApiUrl = apiUrl.Trim().Trim((char)0xFEFF).Trim().Trim('"').Trim((char)39).Trim();
+        if (!normalizedApiUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            int firstCharacter = normalizedApiUrl.Length == 0 ? -1 : (int)normalizedApiUrl[0];
+            throw new InvalidOperationException("Central license API URL must begin with the HTTPS scheme (value length: " +
+                normalizedApiUrl.Length + ", first character code: " + firstCharacter + ").");
+        }
+        Uri parsedUrl;
+        if (!Uri.TryCreate(normalizedApiUrl, UriKind.Absolute, out parsedUrl))
+            throw new InvalidOperationException("Central license API URL is not a valid absolute URL.");
+        if (!String.Equals(parsedUrl.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Central license API URL scheme mismatch after HTTPS prefix validation (parsed scheme: '" +
+                parsedUrl.Scheme + "').");
+        if (!String.IsNullOrEmpty(parsedUrl.UserInfo))
+            throw new InvalidOperationException("Central license API URL must not contain embedded credentials.");
+
+        byte[] keyBytes;
+        try { keyBytes = Convert.FromBase64String(publicKeySpki); }
+        catch (FormatException)
+        {
+            throw new InvalidOperationException("Central license Ed25519 public key is not valid base64 SPKI.");
+        }
+        if (keyBytes.Length != 44 || Convert.ToBase64String(keyBytes) != publicKeySpki)
+            throw new InvalidOperationException("Central license Ed25519 public key must be a canonical base64-encoded 44-byte SPKI key.");
+
+        environment["OMNIKES_LICENSE_API_URL"] = parsedUrl.AbsoluteUri.TrimEnd('/');
+        environment["OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI"] = publicKeySpki;
     }
 
     private void WaitForPostgres(string pgReady)

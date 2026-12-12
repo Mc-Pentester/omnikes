@@ -1,11 +1,8 @@
 name: Windows launcher full lifecycle validation
-
 concurrency:
   group: windows-launcher-lifecycle-${{ github.ref }}
   cancel-in-progress: true
-
-# Full Windows package + installation test. Run manually on demand and automatically
-# for the central-installation licensing PR that changes service isolation.
+# Full Windows package + installation test. Run manually and for the licensing PR.
 on:
   workflow_dispatch:
   push:
@@ -19,13 +16,11 @@ on:
       - 'src/services/license-clock.service.ts'
       - 'src/instrumentation.ts'
       - '.github/workflows/windows-launcher-lifecycle-validation.yml'
-
 permissions:
   contents: read
-
 jobs:
   windows-launcher-lifecycle:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.head_ref == 'feat/central-installation-license-control'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.head_ref == 'feat/central-installation-license-control' || github.head_ref == 'fix/windows-service-central-license-env'
     name: Build and exercise installed OmniKes launcher
     runs-on: windows-latest
     timeout-minutes: 120
@@ -36,31 +31,32 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22.22.2'
           cache: npm
-
       - name: Install dependencies
         run: npm ci
-
+      - name: Test Windows service central-license environment propagation
+        shell: powershell
+        run: .\installer\test-windows-service-license-env.ps1
       - name: Install Inno Setup
         shell: powershell
         run: choco install innosetup --yes --no-progress
-
       - name: Build Windows offline package from selected branch
         shell: powershell
+        env:
+          # Non-production fixture: exercises both installer settings without using a signing secret.
+          OMNIKES_LICENSE_API_URL: https://licenses.omnikes.com
+          OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI: MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
         run: npm run package:windows
-
       - name: Run complete Windows installation and launcher lifecycle
         shell: powershell
         run: |
           $setup = Get-ChildItem 'dist\installer\OmniKes-Setup-*-x64.exe' -File | Select-Object -First 1
           if (-not $setup) { throw 'Windows Setup executable was not produced.' }
           & "$PWD\scripts\test-windows-installer-lifecycle.ps1" -SetupExe $setup.FullName
-
       - name: Upload installer lifecycle diagnostics
         if: always()
         uses: actions/upload-artifact@v4

@@ -246,15 +246,28 @@ Copy-Item "installer\install-runtime.cjs" $installer -Force
 Copy-Item "installer\initialize-rbac.cjs" $installer -Force
 Copy-Item "config\rbac-catalog.json" (Join-Path $installer "rbac-catalog.json") -Force
 
-# The public key is not secret. It is embedded in the installer only when the
-# release pipeline supplies the SPKI public key corresponding to the Worker key.
-$licenseApiUrl = if ($env:OMNIKES_LICENSE_API_URL) { $env:OMNIKES_LICENSE_API_URL.Trim() } else { "https://licenses.omnikes.com" }
+# Central licensing is optional for local-first installations. Never emit a partial
+# configuration: the API URL and matching public SPKI key are an atomic pair.
+$licenseApiUrl = if ($env:OMNIKES_LICENSE_API_URL) { $env:OMNIKES_LICENSE_API_URL.Trim() } else { "" }
 $licensePublicKey = if ($env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI) { $env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI.Trim() } else { "" }
-if ($licenseApiUrl -notmatch '^https://') { throw "OMNIKES_LICENSE_API_URL must use HTTPS." }
-if ($licensePublicKey) {
+$hasLicenseApiUrl = -not [string]::IsNullOrWhiteSpace($licenseApiUrl)
+$hasLicensePublicKey = -not [string]::IsNullOrWhiteSpace($licensePublicKey)
+if ($hasLicenseApiUrl -ne $hasLicensePublicKey) {
+  throw "Central licensing requires both OMNIKES_LICENSE_API_URL and OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI; provide both or neither."
+}
+if ($hasLicenseApiUrl) {
+  $parsedLicenseApiUrl = $null
+  if (-not [uri]::TryCreate($licenseApiUrl, [System.UriKind]::Absolute, [ref]$parsedLicenseApiUrl) -or
+      $parsedLicenseApiUrl.Scheme -ne 'https' -or
+      -not [string]::IsNullOrEmpty($parsedLicenseApiUrl.UserInfo)) {
+    throw "OMNIKES_LICENSE_API_URL must be an absolute HTTPS URL without embedded credentials."
+  }
   try { $publicKeyBytes = [Convert]::FromBase64String($licensePublicKey) }
   catch { throw "OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI is not valid base64." }
-  if ($publicKeyBytes.Length -ne 44) { throw "The Ed25519 SPKI public key must be exactly 44 bytes before base64 encoding." }
+  if ($publicKeyBytes.Length -ne 44 -or [Convert]::ToBase64String($publicKeyBytes) -cne $licensePublicKey) {
+    throw "The Ed25519 SPKI public key must be canonical base64 encoding of exactly 44 bytes."
+  }
+  $licenseApiUrl = $parsedLicenseApiUrl.AbsoluteUri.TrimEnd('/')
 }
 $licenseConfig = [ordered]@{
   apiUrl = $licenseApiUrl

@@ -30,6 +30,11 @@ function Install-OmniKes {
   Assert (Test-Path $portFile) 'PostgreSQL port file is missing.'
   Assert (Test-Path $appPortFile) 'Application port file is missing.'
   Assert (Test-Path $passwordFile) 'PostgreSQL password file is missing.'
+  $applicationEnv = Join-Path $installDir 'app\.env'
+  Assert (Test-Path -LiteralPath $applicationEnv) 'The installer did not create the protected application environment file.'
+  $applicationEnvText = Get-Content -LiteralPath $applicationEnv -Raw
+  Assert ($applicationEnvText.Contains('OMNIKES_LICENSE_API_URL="https://licenses.omnikes.com"')) 'The installed app environment is missing the packaged central license API URL.'
+  Assert ($applicationEnvText.Contains('OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI="MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="')) 'The installed app environment is missing the packaged central license SPKI public key.'
   Assert (Test-Path -LiteralPath $licenseLog) "The installer did not persist the license acceptance record at expected path: $licenseLog."
   $licenseRecord = Get-Content -LiteralPath $licenseLog -Raw
   Assert ($licenseRecord.Contains('ContractVersion=1.0')) 'The license acceptance record has no contract version.'
@@ -52,6 +57,48 @@ function Stop-OmniKesServer {
     $service.Close()
   }
   Start-Sleep -Seconds 2
+}
+
+function Write-ApplicationServiceDiagnostics([string]$Reason) {
+  $lines = New-Object System.Collections.Generic.List[string]
+  $lines.Add("=== APPLICATION SERVICE FAILURE DIAGNOSTICS: $Reason ===")
+  $service = Get-CimInstance Win32_Service -Filter "Name='OmniKesApplication'" -ErrorAction SilentlyContinue
+  if ($service) {
+    $lines.Add(("Win32_Service: State={0}; StartMode={1}; StartName={2}; ExitCode={3}; ServiceSpecificExitCode={4}; ProcessId={5}; PathName={6}" -f $service.State, $service.StartMode, $service.StartName, $service.ExitCode, $service.ServiceSpecificExitCode, $service.ProcessId, $service.PathName))
+  } else {
+    $lines.Add('Win32_Service: NOT FOUND')
+  }
+  foreach ($command in @('queryex', 'qc')) {
+    $output = & (Join-Path $env:WINDIR 'System32\sc.exe') $command OmniKesApplication 2>&1
+    $code = $LASTEXITCODE
+    $lines.Add("sc.exe $command exit=$code")
+    foreach ($line in @($output)) { $lines.Add([string]$line) }
+  }
+  $serviceLog = Join-Path $programDataRoot 'logs\application-service.log'
+  if (Test-Path -LiteralPath $serviceLog) {
+    $lines.Add("--- $serviceLog ---")
+    foreach ($line in @(Get-Content -LiteralPath $serviceLog -Tail 120 -ErrorAction SilentlyContinue)) { $lines.Add([string]$line) }
+  } else {
+    $lines.Add("Application service log not found: $serviceLog")
+  }
+  $since = (Get-Date).AddMinutes(-15)
+  foreach ($logName in @('System', 'Application')) {
+    try {
+      $events = Get-WinEvent -FilterHashtable @{ LogName = $logName; StartTime = $since } -MaxEvents 100 -ErrorAction Stop |
+        Where-Object {
+          $_.ProviderName -match 'Service Control Manager|\.NET Runtime|Application Error|Windows Error Reporting' -or
+          $_.Message -match 'OmniKesApplication|OmniKesService'
+        } | Select-Object -First 30
+      foreach ($event in $events) {
+        $lines.Add(("EVENT Log={0}; Provider={1}; Id={2}; Level={3}; Time={4}; Message={5}" -f $logName, $event.ProviderName, $event.Id, $event.LevelDisplayName, $event.TimeCreated.ToString('o'), $event.Message))
+      }
+    } catch {
+      $lines.Add("Could not read $logName event log: $($_.Exception.Message)")
+    }
+  }
+  $lines.Add('=== END APPLICATION SERVICE FAILURE DIAGNOSTICS ===')
+  foreach ($line in $lines) { Write-Host $line }
+  Add-Content -LiteralPath $logFile -Value $lines -Encoding UTF8
 }
 
 function Invoke-Psql([string]$Sql) {
@@ -110,6 +157,17 @@ try {
       $dependentApp = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
       $dependentApp.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(45))
     }
+    # Make this a deterministic manual-start test. An automatic-start service can
+    # be brought back by another boot/start trigger between the stop assertion
+    # and the standard-user StartService call. Preserve and restore its original
+    # startup mode in the finally block below.
+    $postgresServiceConfig = Get-CimInstance Win32_Service -Filter "Name='OmniKesPostgreSQL'" -ErrorAction Stop
+    $script:postgresOriginalStartMode = [string]$postgresServiceConfig.StartMode
+    $postgresDemandOutput = & $scExe config OmniKesPostgreSQL 'start=' 'demand' 2>&1
+    $postgresDemandExitCode = $LASTEXITCODE
+    Assert ($postgresDemandExitCode -eq 0) "Could not place PostgreSQL in temporary manual-start mode (sc.exe exit $postgresDemandExitCode): $($postgresDemandOutput | Out-String)"
+    # OmniKesApplication declares OmniKesPostgreSQL as a dependency. Keep the
+    # dependent application stopped while establishing the stopped DB state.
     $stopServiceOutput = & $scExe stop OmniKesPostgreSQL 2>&1
     $stopServiceExitCode = $LASTEXITCODE
     Assert ($stopServiceExitCode -eq 0) ("Administrator could not stop PostgreSQL for the standard-user service-start test (sc.exe exit $stopServiceExitCode). SCM output: $($stopServiceOutput | Out-String)")
@@ -120,8 +178,18 @@ try {
       Start-Sleep -Seconds 1
     }
     Assert $serviceStopped 'PostgreSQL service did not reach Stopped before the standard-user start test.'
+    # Re-read immediately before impersonation so a race is reported as a
+    # state-stabilization failure, never misreported as a permissions failure.
+    $serviceState = Get-Service -Name 'OmniKesPostgreSQL' -ErrorAction Stop
+    Assert ($serviceState.Status -eq 'Stopped') "PostgreSQL was not stopped immediately before the standard-user start test (state: $($serviceState.Status))."
     $standardStart = Start-Process -FilePath $scExe -ArgumentList @('start', 'OmniKesPostgreSQL') -Credential $qaCredential -LoadUserProfile -Wait -PassThru -WindowStyle Hidden
-    Assert ($standardStart.ExitCode -eq 0) "A standard Windows user could not start OmniKesPostgreSQL (sc.exe exit $($standardStart.ExitCode))."
+    if ($standardStart.ExitCode -ne 0) {
+      $serviceAfterStartAttempt = Get-Service -Name 'OmniKesPostgreSQL' -ErrorAction Stop
+      if ($standardStart.ExitCode -eq 1056 -and $serviceAfterStartAttempt.Status -eq 'Running') {
+        throw 'PostgreSQL started between the final Stopped-state check and the standard-user StartService request (SCM error 1056). This is a service-state race; the standard-user permission probe is inconclusive.'
+      }
+      throw "A standard Windows user could not start OmniKesPostgreSQL from the confirmed Stopped state (sc.exe exit $($standardStart.ExitCode), resulting state $($serviceAfterStartAttempt.Status))."
+    }
     $pgPortForStandardUser = (Get-Content -LiteralPath $portFile -Raw).Trim()
     $pgReadyForStandardUser = Join-Path $installDir 'runtime\postgresql\bin\pg_isready.exe'
     $pgStartedForStandardUser = $false
@@ -148,7 +216,13 @@ try {
     $adminIdentity = (& whoami.exe 2>&1 | Out-String).Trim()
     $appServiceState = Get-Service -Name 'OmniKesApplication' -ErrorAction Stop
     if ($appServiceState.Status -ne 'Running') {
-      Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      try {
+        Start-Service -Name 'OmniKesApplication' -ErrorAction Stop
+      } catch {
+        $startError = $_
+        Write-ApplicationServiceDiagnostics ("Start-Service after PostgreSQL standard-user restart failed: " + $startError.Exception.ToString())
+        throw ("Could not recover OmniKesApplication after PostgreSQL restart. " + $startError.Exception.ToString())
+      }
     }
     $appRecovered = $false
     for ($attempt = 0; $attempt -lt 90; $attempt++) {
@@ -214,6 +288,22 @@ try {
     Assert ($clockReadProbe.ExitCode -ne 0) 'A standard Windows user could read the protected license clock checkpoint.'
     Write-Host 'STANDARD WINDOWS USER CAN START BUT CANNOT STOP SERVICE OR READ LICENSE CLOCK STATE: PASS'
   } finally {
+    # Restore the installer-configured startup mode even when the permission
+    # assertion fails, so this test never leaves the runner service reconfigured.
+    if ($script:postgresOriginalStartMode) {
+      $restoreStartType = switch ($script:postgresOriginalStartMode) {
+        'Auto' { 'auto' }
+        'Manual' { 'demand' }
+        'Disabled' { 'disabled' }
+        default { $null }
+      }
+      if ($restoreStartType) {
+        $restoreOutput = & $scExe config OmniKesPostgreSQL 'start=' $restoreStartType 2>&1
+        $restoreExitCode = $LASTEXITCODE
+        Assert ($restoreExitCode -eq 0) "Could not restore PostgreSQL startup mode '$($script:postgresOriginalStartMode)' (sc.exe exit $restoreExitCode): $($restoreOutput | Out-String)"
+      }
+      Remove-Variable -Name postgresOriginalStartMode -Scope Script -ErrorAction SilentlyContinue
+    }
     if (Get-LocalUser -Name $qaUserName -ErrorAction SilentlyContinue) {
       Remove-LocalUser -Name $qaUserName
     }

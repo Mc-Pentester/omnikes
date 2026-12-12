@@ -30,11 +30,16 @@ const licenseConfigPath = path.join(__dirname, 'license-platform-config.json');
 let licenseConfig = { apiUrl: '', publicKeySpki: '' };
 if (exists(licenseConfigPath)) {
   licenseConfig = JSON.parse(fs.readFileSync(licenseConfigPath, 'utf8'));
-  if (licenseConfig.apiUrl) {
-    const licenseApiUrl = new URL(licenseConfig.apiUrl);
-    if (licenseApiUrl.protocol !== 'https:') throw new Error('The central license API URL must use HTTPS.');
+  const hasApiUrl = typeof licenseConfig.apiUrl === 'string' && licenseConfig.apiUrl.trim().length > 0;
+  const hasPublicKey = typeof licenseConfig.publicKeySpki === 'string' && licenseConfig.publicKeySpki.trim().length > 0;
+  if (hasApiUrl !== hasPublicKey) {
+    throw new Error('Central licensing requires both the HTTPS API URL and Ed25519 public key, or neither.');
   }
-  if (licenseConfig.publicKeySpki) {
+  if (hasApiUrl) {
+    const licenseApiUrl = new URL(licenseConfig.apiUrl);
+    if (licenseApiUrl.protocol !== 'https:' || licenseApiUrl.username || licenseApiUrl.password) {
+      throw new Error('The central license API URL must use HTTPS and must not contain embedded credentials.');
+    }
     const publicKeyBytes = Buffer.from(licenseConfig.publicKeySpki, 'base64');
     if (publicKeyBytes.length !== 44 || publicKeyBytes.toString('base64') !== licenseConfig.publicKeySpki) {
       throw new Error('The central license Ed25519 public key must be a valid base64-encoded 44-byte SPKI key.');
@@ -170,6 +175,13 @@ function setEnvValue(content, key, value) {
   if (index >= 0) lines[index] = line;
   else lines.push(line);
   return lines.join('\n').replace(/\n*$/, '') + '\n';
+}
+
+function removeEnvValue(content, key) {
+  return content.split(/\r?\n/)
+    .filter((line) => !line.startsWith(key + '='))
+    .join('\n')
+    .replace(/\n*$/, '') + '\n';
 }
 
 function waitForPostgres(password, targetPort) {
@@ -330,8 +342,15 @@ let envContent = exists(envPath) ? fs.readFileSync(envPath, 'utf8') : [
 envContent = setEnvValue(envContent, 'DATABASE_URL', url);
 envContent = setEnvValue(envContent, 'PORT', appPort);
 envContent = setEnvValue(envContent, 'NEXT_PUBLIC_APP_URL', 'http://127.0.0.1:' + appPort);
-if (licenseConfig.apiUrl) envContent = setEnvValue(envContent, 'OMNIKES_LICENSE_API_URL', licenseConfig.apiUrl);
-if (licenseConfig.publicKeySpki) envContent = setEnvValue(envContent, 'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI', licenseConfig.publicKeySpki);
+if (licenseConfig.apiUrl && licenseConfig.publicKeySpki) {
+  envContent = setEnvValue(envContent, 'OMNIKES_LICENSE_API_URL', licenseConfig.apiUrl);
+  envContent = setEnvValue(envContent, 'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI', licenseConfig.publicKeySpki);
+} else {
+  // A local-only reinstall must not retain one or both settings from an older
+  // centrally licensed installation.
+  envContent = removeEnvValue(envContent, 'OMNIKES_LICENSE_API_URL');
+  envContent = removeEnvValue(envContent, 'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI');
+}
 if (!exists(envPath)) fs.writeFileSync(envPath, envContent, { flag: 'wx' });
 else if (fs.readFileSync(envPath, 'utf8') !== envContent) fs.writeFileSync(envPath, envContent);
 fs.writeFileSync(portFile, String(port) + '\n');
