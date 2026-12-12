@@ -143,7 +143,7 @@ function clientIp(request: Request): string {
   return value.length > 0 && value.length <= 128 ? value : "unknown";
 }
 
-async function signLicense(env: Env, record: LicenseRecord) {
+export async function signLicense(env: Env, record: LicenseRecord) {
   const now = Math.floor(Date.now() / 1000);
   const capabilities = resolveLicenseCapabilities({
     planCode: record.planCode,
@@ -178,6 +178,8 @@ async function signLicense(env: Env, record: LicenseRecord) {
     iat: now,
     exp: expiresAt,
     offlineUntil,
+    subscriptionExpiresAt: record.subscriptionExpiresAt,
+    maxInstallations: record.maxInstallations,
   };
   const payload = b64url(new TextEncoder().encode(JSON.stringify(claims)));
   const key = await crypto.subtle.importKey(
