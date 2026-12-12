@@ -56,7 +56,7 @@ jobs:
         run: |
           $setup = Get-ChildItem 'dist\installer\OmniKes-Setup-*-x64.exe' -File | Select-Object -First 1
           if (-not $setup) { throw 'Windows Setup executable was not produced.' }
-          & "$PWD\scripts\test-windows-installer-lifecycle.ps1" -SetupExe $setup.FullName
+          & "$PWD\scripts\test-windows-installer-lifecycle.ps1" -SetupExe $setup.FullName -ExpectedLicenseApiUrl $env:OMNIKES_LICENSE_API_URL -ExpectedLicensePublicKeySpki $env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI
       - name: Upload installer lifecycle diagnostics
         if: always()
         uses: actions/upload-artifact@v4
