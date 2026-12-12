@@ -20,7 +20,7 @@ permissions:
   contents: read
 jobs:
   windows-launcher-lifecycle:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.head_ref == 'feat/central-installation-license-control' || github.head_ref == 'fix/windows-service-central-license-env'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.head_ref == 'feat/central-installation-license-control' || github.head_ref == 'fix/windows-service-central-license-env' || github.head_ref == 'fix/windows-lifecycle-license-config-assertions'
     name: Build and exercise installed OmniKes launcher
     runs-on: windows-latest
     timeout-minutes: 120
@@ -53,10 +53,13 @@ jobs:
         run: npm run package:windows
       - name: Run complete Windows installation and launcher lifecycle
         shell: powershell
+        env:
+          OMNIKES_LICENSE_API_URL: https://licenses.omnikes.com
+          OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI: MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
         run: |
           $setup = Get-ChildItem 'dist\installer\OmniKes-Setup-*-x64.exe' -File | Select-Object -First 1
           if (-not $setup) { throw 'Windows Setup executable was not produced.' }
-          & "$PWD\scripts\test-windows-installer-lifecycle.ps1" -SetupExe $setup.FullName
+          & "$PWD\scripts\test-windows-installer-lifecycle.ps1" -SetupExe $setup.FullName -ExpectedLicenseApiUrl $env:OMNIKES_LICENSE_API_URL -ExpectedLicensePublicKeySpki $env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI
       - name: Upload installer lifecycle diagnostics
         if: always()
         uses: actions/upload-artifact@v4

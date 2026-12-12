@@ -1,6 +1,10 @@
 param(
   [Parameter(Mandatory = $true)]
-  [string]$SetupExe
+  [string]$SetupExe,
+
+  [string]$ExpectedLicenseApiUrl,
+
+  [string]$ExpectedLicensePublicKeySpki
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,8 +37,22 @@ function Install-OmniKes {
   $applicationEnv = Join-Path $installDir 'app\.env'
   Assert (Test-Path -LiteralPath $applicationEnv) 'The installer did not create the protected application environment file.'
   $applicationEnvText = Get-Content -LiteralPath $applicationEnv -Raw
-  Assert ($applicationEnvText.Contains('OMNIKES_LICENSE_API_URL="https://licenses.omnikes.com"')) 'The installed app environment is missing the packaged central license API URL.'
-  Assert ($applicationEnvText.Contains('OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI="MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="')) 'The installed app environment is missing the packaged central license SPKI public key.'
+  $hasExpectedLicenseUrl = -not [string]::IsNullOrWhiteSpace($ExpectedLicenseApiUrl)
+  $hasExpectedLicenseKey = -not [string]::IsNullOrWhiteSpace($ExpectedLicensePublicKeySpki)
+  Assert ($hasExpectedLicenseUrl -eq $hasExpectedLicenseKey) 'The lifecycle test must receive both expected central license values or neither.'
+
+  $hasInstalledLicenseUrl = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_API_URL="[^"]+"(?:\r)?$'
+  $hasInstalledLicenseKey = $applicationEnvText -match '(?m)^OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI="[^"]+"(?:\r)?$'
+  Assert ($hasInstalledLicenseUrl -eq $hasInstalledLicenseKey) 'The installed app environment contains an incomplete central license configuration.'
+
+  if ($hasExpectedLicenseUrl) {
+    $expectedUrlLine = 'OMNIKES_LICENSE_API_URL="' + $ExpectedLicenseApiUrl + '"'
+    $expectedKeyLine = 'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI="' + $ExpectedLicensePublicKeySpki + '"'
+    Assert ($applicationEnvText.Contains($expectedUrlLine)) "The installed app environment does not contain the packaged central license API URL '$ExpectedLicenseApiUrl'."
+    Assert ($applicationEnvText.Contains($expectedKeyLine)) 'The installed app environment does not contain the packaged central license SPKI public key.'
+  } else {
+    Write-Host 'No expected central license configuration supplied; verified that URL and public key are either both present or both absent.'
+  }
   Assert (Test-Path -LiteralPath $licenseLog) "The installer did not persist the license acceptance record at expected path: $licenseLog."
   $licenseRecord = Get-Content -LiteralPath $licenseLog -Raw
   Assert ($licenseRecord.Contains('ContractVersion=1.0')) 'The license acceptance record has no contract version.'

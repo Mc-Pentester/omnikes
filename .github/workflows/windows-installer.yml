@@ -189,7 +189,7 @@ jobs:
           if (-not $installer) {
             throw "The Windows lifecycle test cannot find the generated installer."
           }
-          & "$PWD\scripts\test-windows-installer-lifecycle.ps1" -SetupExe $installer.FullName
+          & "$PWD\scripts\test-windows-installer-lifecycle.ps1" -SetupExe $installer.FullName -ExpectedLicenseApiUrl $env:OMNIKES_LICENSE_API_URL -ExpectedLicensePublicKeySpki $env:OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI
 
       - name: Collect Windows uninstall diagnostics
         if: always()
