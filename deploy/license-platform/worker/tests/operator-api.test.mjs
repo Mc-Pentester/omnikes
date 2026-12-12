@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import worker from "../src/index.ts";
+import worker, { signLicense } from "../src/index.ts";
 
 const allowRateLimit = { limit: async () => ({ success: true }) };
 const env = {
@@ -449,4 +449,29 @@ test("TOTP verification rejects malformed challenge identifiers before contactin
     assert.deepEqual(await response.json(), { error: "OPERATOR_MFA_CHALLENGE_INVALID" });
     assert.equal(verifyCalled, false);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("signed activation license includes the subscription installation limit", async () => {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  const privateKeyPkcs8 = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  const expiresAt = new Date(Date.now() + 30 * 86400_000).toISOString();
+  const { token: signedToken, claims } = await signLicense({
+    LICENSE_ED25519_PRIVATE_KEY_PKCS8: privateKeyPkcs8,
+  }, {
+    installationId: "installation-test-id",
+    organizationId: "organization-test-id",
+    subscriptionId: "subscription-test-id",
+    planCode: "OMNIKES_249",
+    subscriptionStatus: "ACTIVE",
+    subscriptionExpiresAt: expiresAt,
+    maxInstallations: 3,
+  });
+
+  assert.equal(typeof signedToken, "string");
+  assert.equal(claims.maxInstallations, 3);
+  assert.equal(claims.subscriptionExpiresAt, expiresAt);
+  const payload = JSON.parse(Buffer.from(signedToken.split(".")[0], "base64url").toString("utf8"));
+  assert.equal(payload.maxInstallations, 3);
+  assert.equal(payload.subscriptionExpiresAt, expiresAt);
 });
