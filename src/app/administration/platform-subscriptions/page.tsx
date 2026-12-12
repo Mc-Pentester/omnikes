@@ -77,7 +77,10 @@ export default function PlatformSubscriptionsPage() {
   };
 
   useEffect(() => {
-    if (authLoading || !user?.id) return;
+    if (authLoading) return;
+    if (!user?.id || user.canManagePlatformSubscriptions !== true) {
+      return;
+    }
 
     let cancelled = false;
     void fetch('/api/platform/subscriptions', { cache: 'no-store' })
@@ -108,7 +111,7 @@ export default function PlatformSubscriptionsPage() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, user?.id]);
+  }, [authLoading, user?.id, user?.canManagePlatformSubscriptions]);
 
   const save = async (action: 'ACTIVATE' | 'CHANGE_PLAN' | 'CANCEL' | 'GRANT_FREE' | 'REVOKE_FREE') => {
     if (!selectedId) return;
@@ -159,8 +162,17 @@ export default function PlatformSubscriptionsPage() {
     }
   };
 
-  if (authLoading || loading) return <main className="p-8">Chargement de la plateforme…</main>;
+  if (authLoading) return <main className="p-8">Chargement de la plateforme…</main>;
   if (!user) return null;
+  if (user.canManagePlatformSubscriptions !== true) {
+    return (
+      <main className="p-8">
+        <h1 className="text-2xl font-semibold">Accès refusé</h1>
+        <p className="mt-3 text-danger">Cette page est réservée à l’opérateur de la plateforme OmniKès.</p>
+      </main>
+    );
+  }
+  if (loading) return <main className="p-8">Chargement de la plateforme…</main>;
 
   return (
     <AdminPageShell><main className="p-6 md:p-8 space-y-6">
