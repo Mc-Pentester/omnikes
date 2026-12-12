@@ -53,6 +53,9 @@ jobs:
         run: npm run package:windows
       - name: Run complete Windows installation and launcher lifecycle
         shell: powershell
+        env:
+          OMNIKES_LICENSE_API_URL: https://licenses.omnikes.com
+          OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI: MCowBQYDK2VwAyEAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
         run: |
           $setup = Get-ChildItem 'dist\installer\OmniKes-Setup-*-x64.exe' -File | Select-Object -First 1
           if (-not $setup) { throw 'Windows Setup executable was not produced.' }
