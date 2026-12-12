@@ -227,6 +227,38 @@ function parseUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
 }
 
+/**
+ * Validate the untrusted JSON returned by the Supabase license RPCs before
+ * it is used to build or sign a desktop license. TypeScript generics alone
+ * do not validate the HTTP response at runtime.
+ */
+export function parseLicenseRecord(value: unknown): LicenseRecord {
+  if (!isObject(value) ||
+      typeof value.installationId !== "string" ||
+      !/^[A-Za-z0-9-]{20,80}$/.test(value.installationId) ||
+      typeof value.organizationId !== "string" ||
+      !parseUuid(value.organizationId) ||
+      !(value.subscriptionId === null ||
+        (typeof value.subscriptionId === "string" && parseUuid(value.subscriptionId))) ||
+      !(value.planCode === null ||
+        (typeof value.planCode === "string" && value.planCode.length > 0 && value.planCode.length <= 64)) ||
+      typeof value.subscriptionStatus !== "string" ||
+      value.subscriptionStatus.length === 0 ||
+      value.subscriptionStatus.length > 32 ||
+      !Object.prototype.hasOwnProperty.call(value, "subscriptionExpiresAt") ||
+      !(value.subscriptionExpiresAt === null ||
+        (typeof value.subscriptionExpiresAt === "string" &&
+          Number.isFinite(Date.parse(value.subscriptionExpiresAt)))) ||
+      typeof value.maxInstallations !== "number" ||
+      !Number.isSafeInteger(value.maxInstallations) ||
+      value.maxInstallations < 1 ||
+      value.maxInstallations > 10000) {
+    throw new Error("LICENSE_RPC_RESPONSE_INVALID");
+  }
+
+  return value as unknown as LicenseRecord;
+}
+
 function knownError(message: string): string | null {
   const codes = [
     "ACTIVATION_CODE_INVALID", "SUBSCRIPTION_NOT_ACTIVE", "INSTALLATION_LIMIT_REACHED",
@@ -508,13 +540,14 @@ export default {
         );
         if (codeLimit) return codeLimit;
 
-        const record = await supabaseRpc<LicenseRecord>(env, "license_activate_installation", {
+        const rpcResult = await supabaseRpc<unknown>(env, "license_activate_installation", {
           p_code_hash: codeHash,
           p_installation_key: installationId,
           p_fingerprint_hash: await sha256(fingerprint),
           p_installation_secret_hash: await sha256(installationSecret),
           p_app_version: version.slice(0, 64),
         });
+        const record = parseLicenseRecord(rpcResult);
         const signed = await signLicense(env, record);
         return json({ license: signed.token, claims: signed.claims }, 200, allowedOrigin);
       }
@@ -540,13 +573,15 @@ export default {
         if (!/^[A-Za-z0-9_-]{40,100}$/.test(installationSecret)) {
           return json({ error: "INVALID_HEARTBEAT_REQUEST" }, 400, allowedOrigin);
         }
-        const record = await supabaseRpc<LicenseRecord>(env, "license_get_heartbeat", {
+        const rpcResult = await supabaseRpc<unknown>(env, "license_get_heartbeat", {
           p_installation_key: heartbeat[1],
           p_installation_secret_hash: await sha256(installationSecret),
         });
-        if (record.blocked) {
-          return json({ error: record.reason ?? "LICENSE_NOT_ACTIVE" }, 403, allowedOrigin);
+        if (isObject(rpcResult) && rpcResult.blocked === true) {
+          const reason = typeof rpcResult.reason === "string" ? rpcResult.reason : "LICENSE_NOT_ACTIVE";
+          return json({ error: reason }, 403, allowedOrigin);
         }
+        const record = parseLicenseRecord(rpcResult);
         const signed = await signLicense(env, record);
         return json({ license: signed.token, claims: signed.claims }, 200, allowedOrigin);
       }
@@ -1021,6 +1056,10 @@ export default {
       return json({ error: "NOT_FOUND" }, 404, allowedOrigin);
     } catch (error) {
       const message = error instanceof Error ? error.message : "INTERNAL_ERROR";
+      if (message === "LICENSE_RPC_RESPONSE_INVALID") {
+        console.error("[license] Supabase returned an incomplete or invalid license RPC record");
+        return json({ error: "LICENSE_RPC_RESPONSE_INVALID" }, 502, allowedOrigin);
+      }
       const code = knownError(message);
       return json({ error: code ?? "LICENSE_SERVICE_UNAVAILABLE" }, code ? 400 : 503, allowedOrigin);
     }
