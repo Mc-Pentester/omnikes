@@ -351,6 +351,18 @@ if (licenseConfig.apiUrl && licenseConfig.publicKeySpki) {
   envContent = removeEnvValue(envContent, 'OMNIKES_LICENSE_API_URL');
   envContent = removeEnvValue(envContent, 'OMNIKES_LICENSE_ED25519_PUBLIC_KEY_SPKI');
 }
+// The previous installation deliberately leaves .env readable but not writable
+// by Administrators. Restore installer-only Modify access before changing it;
+// the final ACL below removes that write access again before the app service runs.
+const icacls = path.join(systemRoot, 'System32', 'icacls.exe');
+if (exists(envPath)) {
+  run(icacls, [
+    envPath,
+    '/grant',
+    '*S-1-5-32-544:(M)',
+  ]);
+}
+
 if (!exists(envPath)) fs.writeFileSync(envPath, envContent, { flag: 'wx' });
 else if (fs.readFileSync(envPath, 'utf8') !== envContent) fs.writeFileSync(envPath, envContent);
 fs.writeFileSync(portFile, String(port) + '\n');
@@ -358,7 +370,6 @@ fs.writeFileSync(appPortFile, String(appPort) + '\n');
 
 // The generated .env contains the local PostgreSQL credential. Restrict it
 // immediately; the dedicated service account receives read access later.
-const icacls = path.join(systemRoot, 'System32', 'icacls.exe');
 run(icacls, [
   envPath,
   '/inheritance:r',
