@@ -213,7 +213,7 @@ export default function PlatformSubscriptionsPage() {
                 <div><dt className="text-muted">Prochain forfait</dt><dd>{selected.subscriptionPendingPlan ?? 'Aucun changement programmé'}</dd></div>
                 {selected.subscriptionStatus === 'FREE' && (
                   <>
-                    <div><dt className="text-muted">Licence gratuite</dt><dd>Accès complet</dd></div>
+                    <div><dt className="text-muted">Licence Privilège</dt><dd>Offre spéciale du fondateur · Accès complet</dd></div>
                     <div><dt className="text-muted">Motif</dt><dd>{selected.freeLicenseReason ?? '—'}</dd></div>
                     <div><dt className="text-muted">Accordée le</dt><dd>{formatDate(selected.freeLicenseGrantedAt)}</dd></div>
                   </>
@@ -253,7 +253,7 @@ export default function PlatformSubscriptionsPage() {
                 </button>
 
                 <div className="border-t pt-4 space-y-3">
-                  <h3 className="font-semibold">Licence gratuite</h3>
+                  <h3 className="font-semibold">Licence Privilège — Offre spéciale du fondateur</h3>
                   <p className="text-sm text-muted">Débloque toutes les fonctionnalités enregistrées, sans paiement. Laisser la date vide pour une licence sans expiration.</p>
                   <div className="block text-sm font-medium">
                     <label htmlFor="free-license-reason">Motif obligatoire</label>

@@ -107,6 +107,7 @@ test.describe('Platform subscription administration', () => {
   test('grants and revokes a perpetual free license from platform administration', async ({ page }) => {
     await page.goto('/administration/platform-subscriptions');
     await selectOrganization(page, 'Tenant Essential');
+    await expect(page.getByRole('heading', { name: 'Licence Privilège — Offre spéciale du fondateur' })).toBeVisible();
 
     await page.getByLabel('Motif obligatoire').fill('Partenaire pilote OmniKes');
     await page.getByRole('button', { name: /accorder une licence gratuite/i }).click();
