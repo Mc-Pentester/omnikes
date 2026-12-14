@@ -126,8 +126,8 @@ try {
     $service.Close()
   }
 
-  # Catch helper processes (pg_ctl, pg_dump, node, etc.) that may have been
-  # launched from this installation but are not children of the Windows services.
+  # Catch helper processes launched from this installation that are not
+  # children of the Windows services.
   Stop-AllProcessesFromRuntime
 
   $postgresPath = Join-Path $InstallRoot 'runtime\postgresql\bin\postgres.exe'
