@@ -260,33 +260,68 @@ async function verifyLicenseToken(
   if (!signatureValid) throw new CentralLicenseError('LICENSE_SIGNATURE_INVALID', 403);
 
   const now = Math.floor(Date.now() / 1000);
-  if (claims.iss !== EXPECTED_ISSUER ||
-      claims.aud !== EXPECTED_AUDIENCE ||
-      !['FULL', 'READ_EXPORT', 'RESTRICTED'].includes(claims.mode) ||
-      typeof claims.organizationId !== 'string' ||
-      claims.organizationId !== organizationId ||
-      typeof claims.installationId !== 'string' ||
-      claims.installationId !== expectedInstallationId ||
-      typeof claims.jti !== 'string' || !claims.jti ||
-      typeof claims.status !== 'string' ||
-      !(claims.plan === null || typeof claims.plan === 'string') ||
-      !(claims.subscriptionId === null || typeof claims.subscriptionId === 'string') ||
-      !(claims.subscriptionExpiresAt === null || typeof claims.subscriptionExpiresAt === 'string') ||
-      !Number.isInteger(claims.maxInstallations) || claims.maxInstallations < 1 ||
-      !Number.isInteger(claims.iat) ||
-      !Number.isInteger(claims.exp) ||
-      !Number.isInteger(claims.offlineUntil) ||
-      claims.iat > now + 300 ||
-      (!allowExpired && claims.exp <= now) ||
-      claims.offlineUntil <= claims.iat ||
-      claims.offlineUntil > claims.exp ||
-      !Array.isArray(claims.capabilities) ||
-      !claims.capabilities.every((capability) => typeof capability === 'string') ||
-      !Array.isArray(claims.offlineCapabilities) ||
-      !claims.offlineCapabilities.every((capability) => typeof capability === 'string') ||
-      (claims.mode !== 'READ_EXPORT' && claims.offlineUntil > now + 8 * 86400) ||
-      !sameStringSet(claims.offlineCapabilities, READ_EXPORT_CAPABILITIES)) {
-    throw new CentralLicenseError('LICENSE_CLAIMS_INVALID', 403);
+
+  // Keep claim failures specific so activation diagnostics identify the exact
+  // rejected field without ever logging or returning the signed token itself.
+  if (claims.iss !== EXPECTED_ISSUER) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_ISSUER_INVALID', 403);
+  }
+  if (claims.aud !== EXPECTED_AUDIENCE) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_AUDIENCE_INVALID', 403);
+  }
+  if (!['FULL', 'READ_EXPORT', 'RESTRICTED'].includes(claims.mode)) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_MODE_INVALID', 403);
+  }
+  if (typeof claims.organizationId !== 'string' || claims.organizationId !== organizationId) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_ORGANIZATION_MISMATCH', 403);
+  }
+  if (typeof claims.installationId !== 'string' || claims.installationId !== expectedInstallationId) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_INSTALLATION_MISMATCH', 403);
+  }
+  if (typeof claims.jti !== 'string' || !claims.jti) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_JTI_INVALID', 403);
+  }
+  if (typeof claims.status !== 'string') {
+    throw new CentralLicenseError('LICENSE_CLAIMS_STATUS_INVALID', 403);
+  }
+  if (!(claims.plan === null || typeof claims.plan === 'string')) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_PLAN_INVALID', 403);
+  }
+  if (!(claims.subscriptionId === null || typeof claims.subscriptionId === 'string')) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_SUBSCRIPTION_ID_INVALID', 403);
+  }
+  if (!(claims.subscriptionExpiresAt === null || typeof claims.subscriptionExpiresAt === 'string')) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_SUBSCRIPTION_EXPIRY_INVALID', 403);
+  }
+  if (!Number.isInteger(claims.maxInstallations) || claims.maxInstallations < 1) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_INSTALLATION_LIMIT_INVALID', 403);
+  }
+  if (!Number.isInteger(claims.iat) || !Number.isInteger(claims.exp) ||
+      !Number.isInteger(claims.offlineUntil)) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_TIMESTAMP_INVALID', 403);
+  }
+  if (claims.iat > now + 300) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_ISSUED_IN_FUTURE', 403);
+  }
+  if (!allowExpired && claims.exp <= now) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_EXPIRED', 403);
+  }
+  if (claims.offlineUntil <= claims.iat || claims.offlineUntil > claims.exp) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_OFFLINE_WINDOW_INVALID', 403);
+  }
+  if (claims.mode !== 'READ_EXPORT' && claims.offlineUntil > now + 8 * 86400) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_OFFLINE_WINDOW_TOO_LONG', 403);
+  }
+  if (!Array.isArray(claims.capabilities) ||
+      !claims.capabilities.every((capability) => typeof capability === 'string')) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_CAPABILITIES_INVALID', 403);
+  }
+  if (!Array.isArray(claims.offlineCapabilities) ||
+      !claims.offlineCapabilities.every((capability) => typeof capability === 'string')) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_OFFLINE_CAPABILITIES_INVALID', 403);
+  }
+  if (!sameStringSet(claims.offlineCapabilities, READ_EXPORT_CAPABILITIES)) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_OFFLINE_CAPABILITIES_MISMATCH', 403);
   }
 
   const expected = expectedCapabilities(claims, new Date(now * 1000));
