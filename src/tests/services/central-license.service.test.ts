@@ -12,6 +12,8 @@ vi.mock('@omnikes/lib/prisma', () => ({
   },
 }));
 import {
+  activateCentralLicense,
+  CentralLicenseError,
   getEffectiveSubscriptionSnapshot,
 } from '@omnikes/services/central-license.service';
 import {
@@ -146,3 +148,53 @@ describe('central signed license cache', () => {
     expect(snapshot.subscriptionPlan).toBeNull();
   });
 });
+
+describe('central license activation claim diagnostics', () => {
+  const invalidClaims: Array<{
+    label: string;
+    overrides: Record<string, unknown>;
+    code: string;
+  }> = [
+    { label: 'issuer', overrides: { iss: 'https://invalid.example' }, code: 'LICENSE_CLAIMS_ISSUER_INVALID' },
+    { label: 'audience', overrides: { aud: 'invalid-client' }, code: 'LICENSE_CLAIMS_AUDIENCE_INVALID' },
+    { label: 'mode', overrides: { mode: 'UNKNOWN' }, code: 'LICENSE_CLAIMS_MODE_INVALID' },
+    { label: 'organization binding', overrides: { organizationId: 'another-org' }, code: 'LICENSE_CLAIMS_ORGANIZATION_MISMATCH' },
+    { label: 'installation binding', overrides: { installationId: 'another-installation' }, code: 'LICENSE_CLAIMS_INSTALLATION_MISMATCH' },
+    { label: 'token identifier', overrides: { jti: '' }, code: 'LICENSE_CLAIMS_JTI_INVALID' },
+    { label: 'status type', overrides: { status: 7 }, code: 'LICENSE_CLAIMS_STATUS_INVALID' },
+    { label: 'plan type', overrides: { plan: {} }, code: 'LICENSE_CLAIMS_PLAN_INVALID' },
+    { label: 'subscription identifier type', overrides: { subscriptionId: {} }, code: 'LICENSE_CLAIMS_SUBSCRIPTION_ID_INVALID' },
+    { label: 'subscription expiry type', overrides: { subscriptionExpiresAt: 7 }, code: 'LICENSE_CLAIMS_SUBSCRIPTION_EXPIRY_INVALID' },
+    { label: 'installation limit', overrides: { maxInstallations: 0 }, code: 'LICENSE_CLAIMS_INSTALLATION_LIMIT_INVALID' },
+    { label: 'timestamp type', overrides: { iat: 'now' }, code: 'LICENSE_CLAIMS_TIMESTAMP_INVALID' },
+    { label: 'future issue time', overrides: { iat: now + 301 }, code: 'LICENSE_CLAIMS_ISSUED_IN_FUTURE' },
+    { label: 'expired token', overrides: { exp: now - 1 }, code: 'LICENSE_CLAIMS_EXPIRED' },
+    { label: 'offline window ordering', overrides: { offlineUntil: now - 1 }, code: 'LICENSE_CLAIMS_OFFLINE_WINDOW_INVALID' },
+    { label: 'offline window length', overrides: { offlineUntil: now + 9 * 86400 }, code: 'LICENSE_CLAIMS_OFFLINE_WINDOW_TOO_LONG' },
+    { label: 'capabilities type', overrides: { capabilities: 'data.read' }, code: 'LICENSE_CLAIMS_CAPABILITIES_INVALID' },
+    { label: 'offline capabilities type', overrides: { offlineCapabilities: 'data.read' }, code: 'LICENSE_CLAIMS_OFFLINE_CAPABILITIES_INVALID' },
+    { label: 'offline capabilities contract', overrides: { offlineCapabilities: ['data.read'] }, code: 'LICENSE_CLAIMS_OFFLINE_CAPABILITIES_MISMATCH' },
+    { label: 'entitlement set', overrides: { capabilities: [] }, code: 'LICENSE_ENTITLEMENTS_MISMATCH' },
+    {
+      label: 'read/export duration',
+      overrides: { mode: 'READ_EXPORT', capabilities: ['data.read', 'data.export'] },
+      code: 'READ_EXPORT_LICENSE_TOO_SHORT',
+    },
+  ];
+
+  it.each(invalidClaims)('returns the precise error for $label', async ({ overrides, code }) => {
+    const token = await createToken(overrides);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ license: token }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )));
+
+    try {
+      await expect(activateCentralLicense(organizationId, 'ABCD-EFGH-IJKL-MNOP-QRST'))
+        .rejects.toMatchObject({ code, name: 'CentralLicenseError' } satisfies Partial<CentralLicenseError>);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
