@@ -11,7 +11,7 @@ Public machine endpoints:
 
 Customer endpoints (separate passwordless email verification; never use the operator Supabase Auth identity):
 - `POST /customer/signup`: request a six-digit email verification code for the customer email and organization name.
-- `POST /customer/verify`: verify the emailed code, create the customer organization and its seven-day Professional trial on first verified signup, then return a 30-day opaque customer session token.
+- `POST /customer/verify`: verify the emailed code, create the customer organization and its seven-day Professional trial on first verified signup, issue the trial activation code, then return a 30-day opaque customer session token.
 - `GET /customer/me`: resolve the current customer session from its Bearer token.
 - `POST /customer/payments`: create a Tranzak checkout for the authenticated customer's organization using the server-side plan catalog.
 
