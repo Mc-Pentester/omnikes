@@ -141,3 +141,65 @@ revoke all on function public.license_customer_resolve_session(text) from public
 grant execute on function public.license_customer_start_verification(text,text,text,timestamptz) to service_role;
 grant execute on function public.license_customer_verify_email(text,text,text,timestamptz) to service_role;
 grant execute on function public.license_customer_resolve_session(text) to service_role;
+
+
+create or replace function public.license_customer_create_payment_intent(
+  p_session_hash text, p_reference text, p_plan_code text,
+  p_billing_interval text, p_payment_method text
+) returns jsonb
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_customer record;
+  v_amount numeric(12,2);
+  v_payment public.license_payments%rowtype;
+begin
+  if p_session_hash !~ '^[0-9a-f]{64}$'
+     or p_reference !~ '^[A-Za-z0-9_-]{16,80}$'
+     or p_plan_code not in ('OMNIKES_149','OMNIKES_249','OMNIKES_299')
+     or p_billing_interval not in ('MONTHLY','ANNUAL')
+     or p_payment_method not in ('moncash','natcash','card') then
+    raise exception 'INVALID_CUSTOMER_PAYMENT_REQUEST' using errcode='22023';
+  end if;
+
+  select a.id as account_id, a.email, a.organization_id, o.display_name
+    into v_customer
+    from public.license_customer_sessions s
+    join public.license_customer_accounts a on a.id=s.account_id
+    join public.license_organizations o on o.id=a.organization_id
+   where s.token_hash=p_session_hash and s.revoked_at is null and s.expires_at>now();
+  if not found then raise exception 'CUSTOMER_SESSION_INVALID' using errcode='P0001'; end if;
+
+  v_amount := case p_plan_code
+    when 'OMNIKES_149' then case p_billing_interval when 'MONTHLY' then 14.99 else 149.00 end
+    when 'OMNIKES_249' then case p_billing_interval when 'MONTHLY' then 24.99 else 249.00 end
+    when 'OMNIKES_299' then case p_billing_interval when 'MONTHLY' then 29.99 else 299.00 end
+  end;
+
+  insert into public.license_payments (
+    organization_id, provider, reference, payment_method, plan_code,
+    billing_interval, requested_amount, requested_currency, customer_name,
+    customer_email, created_by_operator
+  ) values (
+    v_customer.organization_id, 'TRANZAK', p_reference, p_payment_method, p_plan_code,
+    p_billing_interval, v_amount, 'USD', v_customer.display_name,
+    v_customer.email, 'CUSTOMER:' || v_customer.email
+  ) returning * into v_payment;
+
+  insert into public.license_events(organization_id,event_type,actor_type,actor_id,metadata)
+  values(v_customer.organization_id,'PAYMENT_CREATED','SYSTEM',v_customer.account_id::text,
+    jsonb_build_object('paymentId',v_payment.id,'reference',v_payment.reference,
+      'planCode',v_payment.plan_code,'billingInterval',v_payment.billing_interval,
+      'paymentMethod',v_payment.payment_method,'amount',v_payment.requested_amount,
+      'currency',v_payment.requested_currency,'source','customer-portal'));
+
+  return jsonb_build_object('id',v_payment.id,'reference',v_payment.reference,
+    'amount',v_payment.requested_amount,'currency',v_payment.requested_currency,
+    'paymentMethod',v_payment.payment_method,'status',v_payment.status,
+    'customerName',v_customer.display_name,'customerEmail',v_customer.email);
+end;
+$$;
+
+revoke all on function public.license_customer_create_payment_intent(text,text,text,text,text) from public,anon,authenticated;
+grant execute on function public.license_customer_create_payment_intent(text,text,text,text,text) to service_role;
