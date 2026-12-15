@@ -22,6 +22,10 @@ begin
     raise exception 'INSTALLATION_SECRET_MISSING' using errcode = 'P0001';
   end if;
 
+  perform 1 from public.license_organizations
+   where id = v_installation.organization_id for update;
+  if not found then raise exception 'ORGANIZATION_NOT_FOUND' using errcode = 'P0001'; end if;
+
   select s.max_installations into v_max_installations
     from public.license_subscriptions s
    where s.organization_id = v_installation.organization_id
