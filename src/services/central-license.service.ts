@@ -522,6 +522,11 @@ export async function getEffectiveSubscriptionSnapshot(
     if (organization.centralLicenseInstallationId !== identity.installationId) {
       throw new CentralLicenseError('INSTALLATION_ID_MISMATCH', 403);
     }
+    // Existing cached licenses must already have an explicit central tenant binding.
+    // Legacy installations can establish it through a fresh signed heartbeat.
+    if (!organization.centralLicenseOrganizationId) {
+      throw new CentralLicenseError('LICENSE_CENTRAL_ORGANIZATION_MAPPING_MISSING', 403);
+    }
     const checkpointMs = await advanceClockCheckpoint(identity, nowMs, organization.id);
     if (isClockRollbackDetected(nowMs, checkpointMs)) {
       return {
