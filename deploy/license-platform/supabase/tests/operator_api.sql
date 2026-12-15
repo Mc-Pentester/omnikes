@@ -10,6 +10,7 @@ declare
   v_subscription_id uuid;
   v_status jsonb;
   v_revoked jsonb;
+  v_reactivated jsonb;
   v_dashboard jsonb;
   v_events jsonb;
 begin
@@ -75,6 +76,13 @@ begin
   );
   if v_revoked->>'status' <> 'REVOKED' then
     raise exception 'operator installation revocation failed';
+  end if;
+
+  v_reactivated := public.license_operator_reactivate_installation(
+    'ci.operator@example.test', v_install.id
+  );
+  if v_reactivated->>'status' <> 'ACTIVE' or v_reactivated->>'id' <> v_install.id::text then
+    raise exception 'operator installation reactivation failed';
   end if;
 
   if jsonb_array_length(public.license_operator_list_installations(
