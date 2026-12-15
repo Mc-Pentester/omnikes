@@ -30,6 +30,14 @@ namespace_id = "194005"
 limit = 10
 period = 60
 
+# Public customer email verification: limits both source IP and normalized email keys.
+[[ratelimits]]
+name = "CUSTOMER_AUTH_RATE_LIMITER"
+namespace_id = "194006"
+[ratelimits.simple]
+limit = 10
+period = 60
+
 # Heartbeats are normally daily; these limits allow temporary retry bursts.
 [[ratelimits]]
 name = "HEARTBEAT_IP_RATE_LIMITER"
