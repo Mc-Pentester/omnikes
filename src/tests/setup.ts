@@ -35,7 +35,7 @@ function validateTestDatabaseUrl(
     throw new Error('Invalid PostgreSQL database URL for the test environment.');
   }
 
-  const databaseName = decodeURIComponent(url.pathname.replace(/^\\/+/, ''));
+  const databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
 
   if (
     !['postgres:', 'postgresql:'].includes(url.protocol) ||
