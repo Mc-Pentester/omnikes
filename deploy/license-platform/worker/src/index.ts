@@ -299,6 +299,47 @@ async function sendCustomerVerificationEmail(
   if (!response.ok) throw new Error("CUSTOMER_EMAIL_DELIVERY_FAILED");
 }
 
+function renderCustomerPortal(nonce: string): string {
+  return `<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compte client OmniKès</title>
+<style>
+:root{font-family:Inter,system-ui,sans-serif;color:#172033;background:#f4f6fb}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+main{width:min(100%,560px);background:white;border:1px solid #e4e8f0;border-radius:20px;padding:30px;box-shadow:0 18px 55px #1b2b4a12}
+h1{margin:0 0 8px;font-size:27px}p{color:#5b6578;line-height:1.55}
+.step{padding:18px 0;border-top:1px solid #edf0f5}label{display:block;font-size:13px;font-weight:650;margin:12px 0 6px}
+input,select,button{width:100%;padding:13px;border:1px solid #d8deea;border-radius:10px;font:inherit}
+button{background:#172b55;color:white;border:0;font-weight:700;cursor:pointer;margin-top:16px}
+button:disabled{opacity:.55;cursor:wait}.hidden{display:none}#status{padding:12px;border-radius:10px;background:#f1f5fb;color:#23385e;white-space:pre-wrap}
+small{color:#69758a}.plans{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+</style></head><body><main>
+<h1>Bienvenue sur OmniKès</h1><p>Créez votre espace de gestion et commencez avec un essai Professionnel gratuit de 7 jours.</p>
+<div class="step" id="signup-step"><h2>1. Créer votre compte</h2>
+<form id="signup"><label>Nom de l'établissement</label><input name="organizationName" required minlength="2" maxlength="160" autocomplete="organization">
+<label>Adresse e-mail</label><input name="email" type="email" required maxlength="254" autocomplete="email">
+<button id="signup-btn">Recevoir mon code</button></form></div>
+<div class="step hidden" id="verify-step"><h2>2. Vérifier votre adresse</h2>
+<p>Entrez le code à six chiffres envoyé par e-mail.</p><form id="verify"><label>Code de vérification</label><input name="code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
+<button>Vérifier et ouvrir mon compte</button></form></div>
+<div class="step hidden" id="plan-step"><h2>3. Choisir un abonnement</h2>
+<p>Votre essai Professionnel est activé. Vous pouvez souscrire dès maintenant ou continuer pendant l'essai.</p>
+<form id="payment"><label>Abonnement</label><select name="planCode"><option value="OMNIKES_149">Essentiel</option><option value="OMNIKES_249" selected>Professionnel</option><option value="OMNIKES_299">Entreprise</option></select>
+<div class="plans"><div><label>Facturation</label><select name="billingInterval"><option value="ANNUAL">Annuelle</option><option value="MONTHLY">Mensuelle</option></select></div>
+<div><label>Paiement</label><select name="paymentMethod"><option value="moncash">MonCash</option><option value="natcash">NatCash</option><option value="card">Carte bancaire</option></select></div></div>
+<button>Continuer vers le paiement sécurisé</button></form>
+<small>Le montant est calculé côté serveur. OmniKès ne reçoit jamais les données de votre carte.</small></div>
+<div id="status" role="status" aria-live="polite">Vos données restent protégées. L'activation ne sera accordée qu'après confirmation du paiement par Tranzak.</div>
+</main><script nonce="${nonce}">
+let email="",sessionToken="";
+const statusBox=document.getElementById("status");
+const post=async(path,data,token)=>{const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(data)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.message||d.error||"Une erreur est survenue.");return d;};
+document.getElementById("signup").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);email=String(f.get("email")).trim().toLowerCase();const organizationName=String(f.get("organizationName")).trim();const b=document.getElementById("signup-btn");b.disabled=true;try{await post("/customer/signup",{email,organizationName});document.getElementById("signup-step").classList.add("hidden");document.getElementById("verify-step").classList.remove("hidden");statusBox.textContent="Si cette adresse peut être utilisée, un code de vérification vient d'être envoyé."; }catch(err){statusBox.textContent=err.message;}finally{b.disabled=false;}});
+document.getElementById("verify").addEventListener("submit",async e=>{e.preventDefault();const code=String(new FormData(e.target).get("code")).trim();try{const d=await post("/customer/verify",{email,code});sessionToken=d.sessionToken;document.getElementById("verify-step").classList.add("hidden");document.getElementById("plan-step").classList.remove("hidden");statusBox.textContent="Adresse vérifiée. Votre essai Professionnel de 7 jours est actif. Vous pouvez aussi choisir un abonnement payant."; }catch(err){statusBox.textContent=err.message;}});
+document.getElementById("payment").addEventListener("submit",async e=>{e.preventDefault();if(!sessionToken){statusBox.textContent="Votre session a expiré. Recommencez la vérification de votre adresse.";return;}const f=new FormData(e.target);const b=e.target.querySelector("button");b.disabled=true;try{const d=await post("/customer/payments",{planCode:f.get("planCode"),billingInterval:f.get("billingInterval"),paymentMethod:f.get("paymentMethod")},sessionToken);statusBox.textContent="Votre demande de paiement est prête. Redirection vers le paiement sécurisé…";location.assign(d.checkoutUrl);}catch(err){statusBox.textContent=err.message;}finally{b.disabled=false;}});
+</script></body></html>`;
+}
+
 async function operatorEmail(request: Request, env: Env): Promise<string | null> {
   const user = await verifyOperator(env, readBearer(request), true);
   return user?.email ?? null;
@@ -429,9 +470,10 @@ export default {
     // this Worker (the operator portal is hosted by the Worker itself).
     const isOperatorRoute = url.pathname === "/operator" || url.pathname.startsWith("/operator/");
     const isCheckoutRoute = url.pathname.startsWith("/checkout/");
+    const isCustomerRoute = url.pathname === "/customer" || url.pathname.startsWith("/customer/");
     const isPaymentWebhook = url.pathname === "/v1/payments/tranzak/webhook";
     const originAllowed = isPaymentWebhook || !origin || configuredOrigin === "*" ||
-      origin === configuredOrigin || ((isOperatorRoute || isCheckoutRoute) && origin === url.origin);
+      origin === configuredOrigin || ((isOperatorRoute || isCheckoutRoute || isCustomerRoute) && origin === url.origin);
     const allowedOrigin = origin
       ? (originAllowed ? origin : configuredOrigin === "*" ? "*" : configuredOrigin)
       : configuredOrigin;
@@ -446,6 +488,25 @@ export default {
     try {
       if (request.method === "GET" && url.pathname === "/health") {
         return json({ status: "ok", service: "omnikes-license-api" }, 200, allowedOrigin);
+      }
+
+      if (request.method === "GET" && (url.pathname === "/customer" || url.pathname === "/customer/")) {
+        const nonce = crypto.randomUUID().replace(/-/g, "");
+        return new Response(renderCustomerPortal(nonce), {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": [
+              "default-src 'none'", "script-src 'nonce-" + nonce + "'",
+              "style-src 'unsafe-inline'", "connect-src 'self'",
+              "base-uri 'none'", "frame-ancestors 'none'",
+            ].join("; "),
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
       }
 
       if (request.method === "GET" && url.pathname === "/v1/public-key") {
