@@ -20,6 +20,9 @@ declare
   v_pending_reference text := 'OKS-ci-pending-' || replace(gen_random_uuid()::text, '-', '');
   v_duplicate jsonb;
   v_unknown_reference text := 'OKS-ci-unknown-' || replace(gen_random_uuid()::text, '-', '');
+  v_activation_code jsonb;
+  v_activation_code_retry jsonb;
+  v_activation_code_id uuid;
 begin
   insert into public.license_organizations (organization_key, display_name)
   values ('ci-payment-' || replace(gen_random_uuid()::text, '-', ''), 'CI payment test')
@@ -84,6 +87,31 @@ begin
   ) then
     raise exception 'Expected annual Professional subscription was not created';
   end if;
+
+  -- A verified payment receives one idempotent, single-use activation-code record.
+  v_activation_code := public.license_payment_issue_activation_code(
+    v_reference, repeat('a', 64), now() + interval '30 days'
+  );
+  v_activation_code_retry := public.license_payment_issue_activation_code(
+    v_reference, repeat('a', 64), now() + interval '30 days'
+  );
+  v_activation_code_id := (v_activation_code->>'activationCodeId')::uuid;
+  if v_activation_code_id is null
+     or (v_activation_code_retry->>'activationCodeId')::uuid <> v_activation_code_id
+     or v_activation_code_retry->>'existing' <> 'true' then
+    raise exception 'Payment activation-code issuance is not idempotent';
+  end if;
+  if (select count(*) from public.license_activation_codes where payment_id = v_payment_id) <> 1 then
+    raise exception 'Expected exactly one activation code per paid transaction';
+  end if;
+  begin
+    perform public.license_payment_issue_activation_code(
+      v_reference, repeat('b', 64), now() + interval '30 days'
+    );
+    raise exception 'EXPECTED_PAYMENT_ACTIVATION_CODE_CONFLICT_NOT_RAISED';
+  exception when others then
+    if sqlerrm <> 'PAYMENT_ACTIVATION_CODE_CONFLICT' then raise; end if;
+  end;
 
   -- A renewal must extend the existing paid period, not start a new clock at now().
   select id, expires_at into v_existing_subscription_id, v_existing_expiry
