@@ -252,8 +252,13 @@ describe('central license activation claim diagnostics', () => {
     },
   ];
 
-  it.each(invalidClaims)('returns the precise error for $label', async ({ overrides, code }) => {
-    const token = await createToken(overrides);
+  it.each(invalidClaims)('returns the precise error for $label', async ({ label, overrides, code }) => {
+    // Calculate this timestamp when the case runs, not when the test module loads.
+    // The full suite may take longer than the 300-second clock-skew allowance.
+    const effectiveOverrides = label === 'future issue time'
+      ? { ...overrides, iat: Math.floor(Date.now() / 1000) + 301 }
+      : overrides;
+    const token = await createToken(effectiveOverrides);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(
       JSON.stringify({ license: token }),
       { status: 200, headers: { 'content-type': 'application/json' } },
