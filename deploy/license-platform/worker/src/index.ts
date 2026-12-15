@@ -1023,7 +1023,7 @@ export default {
         return json(result, 200, allowedOrigin);
       }
 
-      const reactivateInstallation = url.pathname.match(/^\\/operator\\/installations\\/([^/]+)\\/reactivate$/);
+      const reactivateInstallation = url.pathname.match(/^\/operator\/installations\/([^/]+)\/reactivate$/);
       if (reactivateInstallation && !parseUuid(reactivateInstallation[1])) {
         return json({ error: "INVALID_INSTALLATION_ID" }, 400, allowedOrigin);
       }
