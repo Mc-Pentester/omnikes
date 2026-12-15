@@ -1023,6 +1023,18 @@ export default {
         return json(result, 200, allowedOrigin);
       }
 
+      const reactivateInstallation = url.pathname.match(/^\/operator\/installations\/([^/]+)\/reactivate$/);
+      if (reactivateInstallation && !parseUuid(reactivateInstallation[1])) {
+        return json({ error: "INVALID_INSTALLATION_ID" }, 400, allowedOrigin);
+      }
+      if (request.method === "POST" && reactivateInstallation) {
+        const result = await supabaseRpc<unknown>(env, "license_operator_reactivate_installation", {
+          p_actor_email: actor,
+          p_installation_id: reactivateInstallation[1],
+        });
+        return json(result, 200, allowedOrigin);
+      }
+
       if (request.method === "GET" && url.pathname === "/operator/events") {
         const requested = Number(url.searchParams.get("limit") ?? "100");
         const limit = Number.isFinite(requested) ? Math.max(1, Math.min(250, Math.floor(requested))) : 100;
