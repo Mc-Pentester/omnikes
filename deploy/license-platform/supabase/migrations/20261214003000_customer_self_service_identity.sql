@@ -203,3 +203,59 @@ $$;
 
 revoke all on function public.license_customer_create_payment_intent(text,text,text,text,text) from public,anon,authenticated;
 grant execute on function public.license_customer_create_payment_intent(text,text,text,text,text) to service_role;
+
+
+create or replace function public.license_customer_issue_trial_activation_code(
+  p_session_hash text, p_code_hash text
+) returns jsonb
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_customer record;
+  v_code public.license_activation_codes%rowtype;
+  v_expires_at timestamptz;
+begin
+  if p_session_hash !~ '^[0-9a-f]{64}$' or p_code_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'INVALID_CUSTOMER_TRIAL_CODE_REQUEST' using errcode='22023';
+  end if;
+  select a.id as account_id, a.email, a.organization_id, s.expires_at
+    into v_customer
+    from public.license_customer_sessions cs
+    join public.license_customer_accounts a on a.id=cs.account_id
+    join lateral (
+      select sub.expires_at from public.license_subscriptions sub
+       where sub.organization_id=a.organization_id and sub.status='TRIAL'
+         and sub.starts_at<=now() and sub.expires_at>now()
+       order by sub.created_at desc limit 1
+    ) s on true
+   where cs.token_hash=p_session_hash and cs.revoked_at is null and cs.expires_at>now();
+  if not found then raise exception 'CUSTOMER_TRIAL_NOT_ACTIVE' using errcode='P0001'; end if;
+
+  select * into v_code from public.license_activation_codes
+   where code_hash=p_code_hash for update;
+  if found then
+    if v_code.organization_id <> v_customer.organization_id then
+      raise exception 'CUSTOMER_TRIAL_CODE_CONFLICT' using errcode='P0001';
+    end if;
+    return jsonb_build_object('expiresAt',v_code.expires_at,
+      'state',case when v_code.redeemed_at is not null then 'REDEEMED'
+                   when v_code.expires_at<=now() then 'EXPIRED' else 'READY' end);
+  end if;
+
+  v_expires_at := least(v_customer.expires_at, now()+interval '30 days');
+  insert into public.license_activation_codes(code_hash,organization_id,expires_at,created_by_operator)
+  values(p_code_hash,v_customer.organization_id,v_expires_at,'SYSTEM:CUSTOMER_TRIAL:' || v_customer.email)
+  returning * into v_code;
+
+  insert into public.license_events(organization_id,event_type,actor_type,actor_id,metadata)
+  values(v_customer.organization_id,'ACTIVATION_CODE_ISSUED','SYSTEM','customer-trial',
+    jsonb_build_object('activationCodeId',v_code.id,'expiresAt',v_code.expires_at,
+      'accountId',v_customer.account_id));
+
+  return jsonb_build_object('expiresAt',v_code.expires_at,'state','READY');
+end;
+$$;
+
+revoke all on function public.license_customer_issue_trial_activation_code(text,text) from public,anon,authenticated;
+grant execute on function public.license_customer_issue_trial_activation_code(text,text) to service_role;
