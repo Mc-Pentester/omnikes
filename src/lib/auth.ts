@@ -196,6 +196,7 @@ export async function requireSubscriptionCapability(
       subscriptionPlan: true,
       subscriptionExpiresAt: true,
       centralLicenseToken: true,
+      centralLicenseOrganizationId: true,
       centralLicenseInstallationId: true,
     },
   });

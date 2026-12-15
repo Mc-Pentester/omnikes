@@ -39,6 +39,7 @@ model Organization {
 
   // Signed central license cache. The installation secret is never stored in PostgreSQL.
   centralLicenseToken String? @db.Text
+  centralLicenseOrganizationId String?
   centralLicenseInstallationId String?
   centralLicenseOfflineUntil DateTime?
   centralLicenseLastSyncAt DateTime?
