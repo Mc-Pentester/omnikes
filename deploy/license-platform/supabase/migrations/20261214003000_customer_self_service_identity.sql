@@ -11,6 +11,7 @@ create table if not exists public.license_customer_accounts (
 create table if not exists public.license_customer_email_challenges (
   email text primary key,
   challenge_hash text not null,
+  display_name text not null,
   expires_at timestamptz not null,
   attempts integer not null default 0 check (attempts between 0 and 5),
   consumed_at timestamptz,
@@ -35,7 +36,7 @@ grant all on public.license_customer_accounts, public.license_customer_email_cha
   public.license_customer_sessions to service_role;
 
 create or replace function public.license_customer_start_verification(
-  p_email text, p_challenge_hash text, p_expires_at timestamptz
+  p_email text, p_display_name text, p_challenge_hash text, p_expires_at timestamptz
 ) returns jsonb
 language plpgsql security definer
 set search_path = public, pg_temp
@@ -47,10 +48,10 @@ begin
      or p_expires_at <= now() or p_expires_at > now() + interval '20 minutes' then
     raise exception 'INVALID_CUSTOMER_VERIFICATION_REQUEST' using errcode='22023';
   end if;
-  insert into public.license_customer_email_challenges(email,challenge_hash,expires_at,attempts,consumed_at)
-  values(v_email,p_challenge_hash,p_expires_at,0,null)
+  insert into public.license_customer_email_challenges(email,challenge_hash,display_name,expires_at,attempts,consumed_at)
+  values(v_email,p_challenge_hash,trim(p_display_name),p_expires_at,0,null)
   on conflict(email) do update set challenge_hash=excluded.challenge_hash,
-    expires_at=excluded.expires_at, attempts=0, consumed_at=null, created_at=now();
+    display_name=excluded.display_name, expires_at=excluded.expires_at, attempts=0, consumed_at=null, created_at=now();
   return jsonb_build_object('accepted',true);
 end;
 $$;
@@ -86,7 +87,7 @@ begin
   select * into v_account from public.license_customer_accounts where email=v_email;
   if not found then
     insert into public.license_organizations(organization_key,display_name)
-    values('customer-' || replace(gen_random_uuid()::text,'-',''), split_part(v_email,'@',1))
+    values('customer-' || replace(gen_random_uuid()::text,'-',''), v_challenge.display_name)
     returning * into v_org;
     insert into public.license_customer_accounts(email,organization_id)
     values(v_email,v_org.id) returning * into v_account;
@@ -133,7 +134,7 @@ begin
 end;
 $$;
 
-revoke all on function public.license_customer_start_verification(text,text,timestamptz) from public,anon,authenticated;
+revoke all on function public.license_customer_start_verification(text,text,text,timestamptz) from public,anon,authenticated;
 revoke all on function public.license_customer_verify_email(text,text,text,timestamptz) from public,anon,authenticated;
 revoke all on function public.license_customer_resolve_session(text) from public,anon,authenticated;
 grant execute on function public.license_customer_start_verification(text,text,timestamptz) to service_role;
