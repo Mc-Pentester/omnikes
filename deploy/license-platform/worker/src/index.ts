@@ -22,6 +22,10 @@ export interface Env {
   TRANZAK_API_KEY?: string;
   TRANZAK_WEBHOOK_SECRET?: string;
   ACTIVATION_CODE_HMAC_SECRET?: string;
+  CUSTOMER_AUTH_HMAC_SECRET?: string;
+  CUSTOMER_AUTH_RATE_LIMITER: RateLimitBinding;
+  RESEND_API_KEY?: string;
+  CUSTOMER_EMAIL_FROM?: string;
   PUBLIC_CHECKOUT_BASE_URL?: string;
 }
 
@@ -263,6 +267,38 @@ async function ensurePaymentActivationCode(
   return { code, state: "READY" };
 }
 
+async function hmacSha256Hex(secret: string, value: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sendCustomerVerificationEmail(
+  env: Env, email: string, displayName: string, code: string,
+): Promise<void> {
+  if (!env.RESEND_API_KEY || !env.CUSTOMER_EMAIL_FROM) {
+    throw new Error("CUSTOMER_EMAIL_DELIVERY_NOT_CONFIGURED");
+  }
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + env.RESEND_API_KEY,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      from: env.CUSTOMER_EMAIL_FROM,
+      to: [email],
+      subject: "Votre code de vérification OmniKès",
+      text: "Bonjour " + displayName + ",\n\nVotre code de vérification OmniKès est : " + code +
+        "\nIl expire dans 10 minutes. Si vous n'avez pas demandé cette inscription, ignorez ce message.",
+    }),
+  });
+  if (!response.ok) throw new Error("CUSTOMER_EMAIL_DELIVERY_FAILED");
+}
+
 async function operatorEmail(request: Request, env: Env): Promise<string | null> {
   const user = await verifyOperator(env, readBearer(request), true);
   return user?.email ?? null;
@@ -419,6 +455,83 @@ export default {
         } catch {
           return json({ error: "LICENSE_PUBLIC_KEY_UNAVAILABLE" }, 503, allowedOrigin);
         }
+      }
+
+      if (request.method === "POST" && url.pathname === "/customer/signup") {
+        const ipLimited = await enforceRateLimit(env.CUSTOMER_AUTH_RATE_LIMITER, "customer-signup-ip:" + clientIp(request), allowedOrigin);
+        if (ipLimited) return ipLimited;
+        if (!env.CUSTOMER_AUTH_HMAC_SECRET || env.CUSTOMER_AUTH_HMAC_SECRET.length < 32 ||
+            !env.RESEND_API_KEY || !env.CUSTOMER_EMAIL_FROM) {
+          return json({ error: "CUSTOMER_SIGNUP_NOT_CONFIGURED" }, 503, allowedOrigin);
+        }
+        const body = await readObject(request);
+        const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+        const displayName = typeof body?.organizationName === "string" ? body.organizationName.trim() : "";
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+            displayName.length < 2 || displayName.length > 160) {
+          return json({ error: "INVALID_CUSTOMER_SIGNUP" }, 400, allowedOrigin);
+        }
+        const emailLimited = await enforceRateLimit(
+          env.CUSTOMER_AUTH_RATE_LIMITER, "customer-signup-email:" + await sha256(email), allowedOrigin,
+        );
+        if (emailLimited) return emailLimited;
+        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+        const challengeHash = await hmacSha256Hex(env.CUSTOMER_AUTH_HMAC_SECRET, email + "|" + code);
+        await supabaseRpc(env, "license_customer_start_verification", {
+          p_email: email,
+          p_display_name: displayName,
+          p_challenge_hash: challengeHash,
+          p_expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        });
+        await sendCustomerVerificationEmail(env, email, displayName, code);
+        return json({ accepted: true, message: "Si l'adresse peut être utilisée, un code de vérification a été envoyé." }, 202, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/customer/verify") {
+        const ipLimited = await enforceRateLimit(env.CUSTOMER_AUTH_RATE_LIMITER, "customer-verify-ip:" + clientIp(request), allowedOrigin);
+        if (ipLimited) return ipLimited;
+        if (!env.CUSTOMER_AUTH_HMAC_SECRET || env.CUSTOMER_AUTH_HMAC_SECRET.length < 32) {
+          return json({ error: "CUSTOMER_SIGNUP_NOT_CONFIGURED" }, 503, allowedOrigin);
+        }
+        const body = await readObject(request);
+        const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+        const code = typeof body?.code === "string" ? body.code.trim() : "";
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(code)) {
+          return json({ error: "INVALID_CUSTOMER_VERIFICATION" }, 400, allowedOrigin);
+        }
+        const emailLimited = await enforceRateLimit(
+          env.CUSTOMER_AUTH_RATE_LIMITER, "customer-verify-email:" + await sha256(email), allowedOrigin,
+        );
+        if (emailLimited) return emailLimited;
+        const challengeHash = await hmacSha256Hex(env.CUSTOMER_AUTH_HMAC_SECRET, email + "|" + code);
+        const sessionToken = b64url(crypto.getRandomValues(new Uint8Array(32)));
+        const sessionHash = await sha256(sessionToken);
+        const result = await supabaseRpc<JsonObject>(env, "license_customer_verify_email", {
+          p_email: email,
+          p_challenge_hash: challengeHash,
+          p_session_hash: sessionHash,
+          p_session_expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
+        });
+        if (result.error === "CUSTOMER_VERIFICATION_INVALID") {
+          return json({ error: "CUSTOMER_VERIFICATION_INVALID" }, 400, allowedOrigin);
+        }
+        return json({
+          verified: true,
+          email: result.email,
+          organizationId: result.organizationId,
+          sessionToken,
+          sessionExpiresAt: result.sessionExpiresAt,
+          trial: { plan: "Professionnel", durationDays: 7 },
+        }, 200, allowedOrigin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/customer/me") {
+        const bearer = readBearer(request);
+        if (!bearer) return json({ error: "CUSTOMER_SESSION_REQUIRED" }, 401, allowedOrigin);
+        const result = await supabaseRpc<JsonObject>(env, "license_customer_resolve_session", {
+          p_session_hash: await sha256(bearer),
+        });
+        return json({ customer: result }, 200, allowedOrigin);
       }
 
       if (request.method === "POST" && url.pathname === "/v1/payments/tranzak/webhook") {
