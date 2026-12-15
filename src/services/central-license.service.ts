@@ -224,7 +224,7 @@ function expectedCapabilities(claims: LicenseClaims, now: Date): string[] {
 
 async function verifyLicenseToken(
   token: string,
-  organizationId: string,
+  expectedCentralOrganizationId: string | null,
   expectedInstallationId: string,
   allowExpired = false,
 ): Promise<LicenseClaims> {
@@ -272,7 +272,15 @@ async function verifyLicenseToken(
   if (!['FULL', 'READ_EXPORT', 'RESTRICTED'].includes(claims.mode)) {
     throw new CentralLicenseError('LICENSE_CLAIMS_MODE_INVALID', 403);
   }
-  if (typeof claims.organizationId !== 'string' || claims.organizationId !== organizationId) {
+  // Central organization IDs are UUIDs; local OmniKès organization IDs are CUIDs.
+  // During first activation there is no mapping yet, so accept a well-formed
+  // central UUID only after the Ed25519 signature has been verified above.
+  const centralOrganizationIdPattern =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (typeof claims.organizationId !== 'string' ||
+      !centralOrganizationIdPattern.test(claims.organizationId) ||
+      (expectedCentralOrganizationId !== null &&
+        claims.organizationId !== expectedCentralOrganizationId)) {
     throw new CentralLicenseError('LICENSE_CLAIMS_ORGANIZATION_MISMATCH', 403);
   }
   if (typeof claims.installationId !== 'string' || claims.installationId !== expectedInstallationId) {
@@ -365,6 +373,7 @@ async function persistVerifiedLicense(
     where: { id: organizationId },
     data: {
       centralLicenseToken: token,
+      centralLicenseOrganizationId: claims.organizationId,
       centralLicenseInstallationId: claims.installationId,
       centralLicenseOfflineUntil: new Date(claims.offlineUntil * 1000),
       subscriptionStatus: claims.status,
@@ -421,7 +430,8 @@ export async function activateCentralLicense(organizationId: string, activationC
     throw new CentralLicenseError('LICENSE_RESPONSE_INVALID', 503);
   }
 
-  const claims = await verifyLicenseToken(payload.license, organizationId, identity.installationId);
+  // First activation establishes the signed central-to-local organization mapping.
+  const claims = await verifyLicenseToken(payload.license, null, identity.installationId);
   await persistVerifiedLicense(organizationId, payload.license, claims);
   return summarizeLicense(claims);
 }
@@ -434,6 +444,7 @@ export async function syncCentralLicense(organizationId: string, force = false) 
   const organization = await prisma.organization.findUnique({
     where: { id: organizationId },
     select: {
+      centralLicenseOrganizationId: true,
       centralLicenseInstallationId: true,
       centralLicenseLastSyncAt: true,
       centralLicenseToken: true,
@@ -451,7 +462,7 @@ export async function syncCentralLicense(organizationId: string, force = false) 
     try {
       const cachedClaims = await verifyLicenseToken(
         organization.centralLicenseToken,
-        organizationId,
+        organization.centralLicenseOrganizationId,
         identity.installationId,
       );
       if (Date.now() < cachedClaims.offlineUntil * 1000) {
@@ -470,7 +481,11 @@ export async function syncCentralLicense(organizationId: string, force = false) 
     throw new CentralLicenseError('LICENSE_RESPONSE_INVALID', 503);
   }
 
-  const claims = await verifyLicenseToken(payload.license, organizationId, identity.installationId);
+  const claims = await verifyLicenseToken(
+    payload.license,
+    organization.centralLicenseOrganizationId,
+    identity.installationId,
+  );
   await persistVerifiedLicense(organizationId, payload.license, claims);
   return { configured: true, synced: true, license: summarizeLicense(claims) };
 }
@@ -482,6 +497,7 @@ export async function getEffectiveSubscriptionSnapshot(
     subscriptionPlan: string | null;
     subscriptionExpiresAt: Date | null;
     centralLicenseToken: string | null;
+    centralLicenseOrganizationId: string | null;
     centralLicenseInstallationId: string | null;
   },
 ): Promise<SubscriptionSnapshot> {
@@ -517,7 +533,7 @@ export async function getEffectiveSubscriptionSnapshot(
 
     const claims = await verifyLicenseToken(
       organization.centralLicenseToken,
-      organization.id,
+      organization.centralLicenseOrganizationId,
       identity.installationId,
       true,
     );
