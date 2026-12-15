@@ -8,13 +8,17 @@ vi.mock('@omnikes/lib/prisma', () => ({
   prisma: {
     $queryRaw: vi.fn(async () => [{ observedAt: new Date(0) }]),
     $executeRaw: vi.fn(async () => 1),
-    organization: { update: vi.fn(async () => ({})) },
+    organization: {
+      findUnique: vi.fn(),
+      update: vi.fn(async () => ({})),
+    },
   },
 }));
 import {
   activateCentralLicense,
   CentralLicenseError,
   getEffectiveSubscriptionSnapshot,
+  syncCentralLicense,
 } from '@omnikes/services/central-license.service';
 import {
   evaluateSubscriptionEntitlement,
@@ -160,6 +164,40 @@ describe('central signed license cache', () => {
     expect(snapshot.subscriptionStatus).toBe('EXPIRED');
     expect(snapshot.subscriptionPlan).toBeNull();
   });
+});
+
+describe('legacy central license mapping recovery', () => {
+  it('forces a heartbeat to establish a missing legacy central organization mapping', async () => {
+    const token = await createToken();
+    const organizationModel = (await import('@omnikes/lib/prisma')).prisma.organization;
+    vi.mocked(organizationModel.findUnique).mockResolvedValue({
+      centralLicenseOrganizationId: null,
+      centralLicenseInstallationId: installationId,
+      centralLicenseLastSyncAt: new Date(Date.now() - 60_000),
+      centralLicenseToken: token,
+    } as never);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ license: token }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )));
+
+    try {
+      await expect(syncCentralLicense(organizationId)).resolves.toMatchObject({
+        configured: true,
+        synced: true,
+        license: { status: 'ACTIVE', plan: 'OMNIKES_249' },
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain('/v1/installations/');
+      expect(vi.mocked(organizationModel.update)).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: organizationId },
+        data: expect.objectContaining({ centralLicenseOrganizationId: centralOrganizationId }),
+      }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
 });
 
 describe('central license activation claim diagnostics', () => {
