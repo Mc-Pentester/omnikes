@@ -95,7 +95,7 @@ begin
 
     insert into public.license_subscriptions(organization_id,status,plan_code,billing_interval,
       starts_at,expires_at,max_installations,operator_override)
-    values(v_org.id,'TRIAL','OMNIKES_249', 'ANNUAL',now(),now()+interval '7 days',1,false);
+    values(v_org.id,'TRIAL','OMNIKES_249', null,now(),now()+interval '7 days',1,false);
 
     insert into public.license_events(organization_id,event_type,actor_type,actor_id,metadata)
     values(v_org.id,'ORGANIZATION_CREATED','SYSTEM','customer-signup',
