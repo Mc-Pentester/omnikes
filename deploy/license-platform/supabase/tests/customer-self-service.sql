@@ -8,6 +8,7 @@ declare
   v_result jsonb;
   v_resolved jsonb;
   v_payment jsonb;
+  v_trial_code jsonb;
 begin
   perform public.license_customer_start_verification(
     v_email,v_display,v_challenge,now()+interval '10 minutes'
@@ -28,6 +29,15 @@ begin
          and status='TRIAL' and plan_code='OMNIKES_249'
          and expires_at between now()+interval '6 days' and now()+interval '8 days') <> 1 then
     raise exception 'Expected one seven-day Professional trial';
+  end if;
+  v_trial_code := public.license_customer_issue_trial_activation_code(v_session, repeat('c',64));
+  if v_trial_code->>'state' <> 'READY' then
+    raise exception 'Expected a ready trial activation code';
+  end if;
+  if (select count(*) from public.license_activation_codes
+       where organization_id=(v_result->>'organizationId')::uuid
+         and code_hash=repeat('c',64)) <> 1 then
+    raise exception 'Expected one hashed trial activation code';
   end if;
   v_payment := public.license_customer_create_payment_intent(
     v_session, 'OKS-' || replace(gen_random_uuid()::text,'-',''),
