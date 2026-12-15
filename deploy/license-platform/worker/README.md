@@ -74,6 +74,8 @@ key and private signing key are never sent to the browser.
    - `supabase/migrations/20261201007000_operator_provisioning_api.sql`
    - `supabase/migrations/20261201008000_trial_duration_and_legacy_entitlements.sql`
    - `supabase/migrations/20261205000000_hybrid_subscription_payments.sql`
+   - `supabase/migrations/20261214002000_payment_activation_code_issuance.sql`
+   - `supabase/migrations/20261214003000_customer_self_service_identity.sql`
 3. Keep the project URL and service-role key private. Never put the service-role key in the website or Windows client.
 4. Configure database backups/exports and test a restore before onboarding paying customers.
 
