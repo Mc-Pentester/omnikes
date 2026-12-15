@@ -33,7 +33,7 @@ begin
     v_session, 'OKS-' || replace(gen_random_uuid()::text,'-',''),
     'OMNIKES_249', 'ANNUAL', 'moncash'
   );
-  if (v_payment->>'status' <> 'CREATING'
+  if v_payment->>'status' <> 'CREATING'
      or (v_payment->>'amount')::numeric <> 249.00
      or v_payment->>'customerEmail' <> v_email then
     raise exception 'Customer payment intent did not use the server-side catalog and verified identity';
