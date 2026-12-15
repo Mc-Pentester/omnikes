@@ -139,6 +139,17 @@ describe('central signed license cache', () => {
     expect(snapshot.subscriptionPlan).toBe('UNKNOWN_PLAN');
   });
 
+  it('fails closed when the cached central organization binding does not match signed claims', async () => {
+    const token = await createToken();
+    const mismatched = {
+      ...organization(token, installationId),
+      centralLicenseOrganizationId: '11111111-1111-4111-8111-111111111111',
+    };
+    const snapshot = await getEffectiveSubscriptionSnapshot(mismatched);
+    expect(snapshot.subscriptionStatus).toBe('EXPIRED');
+    expect(snapshot.subscriptionPlan).toBeNull();
+  });
+
   it('fails closed when the cached license signature is invalid', async () => {
     const token = await createToken();
     const [payload, signature] = token.split('.');
