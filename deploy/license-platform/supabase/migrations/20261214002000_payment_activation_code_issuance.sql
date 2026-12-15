@@ -53,7 +53,12 @@ begin
       'activationCodeId', v_code.id,
       'organizationId', v_code.organization_id,
       'expiresAt', v_code.expires_at,
-      'existing', true
+      'existing', true,
+      'state', case
+        when v_code.redeemed_at is not null then 'REDEEMED'
+        when v_code.expires_at <= now() then 'EXPIRED'
+        else 'READY'
+      end
     );
   end if;
 
@@ -90,7 +95,8 @@ begin
     'activationCodeId', v_code.id,
     'organizationId', v_code.organization_id,
     'expiresAt', v_code.expires_at,
-    'existing', false
+    'existing', false,
+    'state', 'READY'
   );
 end;
 $$;
