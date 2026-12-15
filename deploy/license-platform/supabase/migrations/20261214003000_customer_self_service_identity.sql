@@ -81,7 +81,7 @@ begin
   end if;
   if v_challenge.challenge_hash <> p_challenge_hash then
     update public.license_customer_email_challenges set attempts=attempts+1 where email=v_email;
-    raise exception 'CUSTOMER_VERIFICATION_INVALID' using errcode='P0001';
+    return jsonb_build_object('error','CUSTOMER_VERIFICATION_INVALID');
   end if;
 
   select * into v_account from public.license_customer_accounts where email=v_email;
