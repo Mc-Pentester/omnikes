@@ -549,7 +549,7 @@ export default {
           (isCard ? '<script nonce="' + nonce + '" src="https://api.tranzak.co/js/tranzak-card.js"></script>' : "") +
           "<script nonce=\"" + nonce + "\">" + cardScript +
           "async function refresh(){try{const r=await fetch(location.pathname+'/status',{cache:'no-store'});" +
-          "const d=await r.json();if(d.status==='SUCCEEDED'){document.getElementById('status').textContent='Paiement confirmé. Votre abonnement est activé.';const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}" +
+          "const d=await r.json();if(d.status==='SUCCEEDED'){if(d.activationCode){document.getElementById('status').textContent='Paiement confirmé. Votre code d’activation OmniKès : '+d.activationCode;const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}else{document.getElementById('status').textContent='Paiement confirmé. Préparation de votre code d’activation…';}}" +
           "else if(d.status==='FAILED'){document.getElementById('status').textContent='Paiement échoué. Contactez l’opérateur.';const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}}catch(e){}}" +
           "const timer=setInterval(refresh,4000);refresh();</script></body></html>";
         return new Response(html, { status: 200, headers: {
