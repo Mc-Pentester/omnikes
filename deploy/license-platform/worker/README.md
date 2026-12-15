@@ -9,6 +9,11 @@ Public machine endpoints:
 - `POST /v1/activations`: redeem a one-time activation code and return an Ed25519-signed license.
 - `POST /v1/installations/{installationId}/heartbeat`: refresh the signed license using the per-installation secret.
 
+Customer endpoints (separate passwordless email verification; never use the operator Supabase Auth identity):
+- `POST /customer/signup`: request a six-digit email verification code for the customer email and organization name.
+- `POST /customer/verify`: verify the emailed code, create the customer organization and its seven-day Professional trial on first verified signup, then return a 30-day opaque customer session token.
+- `GET /customer/me`: resolve the current customer session from its Bearer token.
+
 Operator endpoints (all protected by Supabase Auth, an email allowlist and mandatory TOTP MFA):
 - `GET /operator/dashboard`: organization, subscription, installation and recent-event totals.
 - `GET /operator/organizations`: organizations, subscription summaries and active installation counts.
@@ -153,12 +158,17 @@ npx wrangler secret put SUPABASE_PUBLISHABLE_KEY
 npx wrangler secret put PLATFORM_OPERATOR_EMAILS
 npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8
 npx wrangler secret put ACTIVATION_CODE_HMAC_SECRET
+npx wrangler secret put CUSTOMER_AUTH_HMAC_SECRET
+npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put CUSTOMER_EMAIL_FROM
 npm run deploy
 ```
 
 Set `ALLOWED_ORIGIN` in `wrangler.toml` to the exact trusted browser origin before deployment. For a custom domain, add a Worker route/custom domain in Cloudflare and update the license issuer in `src/index.ts` to that stable HTTPS origin before issuing production licenses.
 
 The audit actor is the verified Supabase Auth email identity. Require a confirmed account, the configured operator allowlist and a verified TOTP factor (AAL2).
+
+Customer signup additionally requires a Resend account with a verified sender domain. Configure `RESEND_API_KEY` and `CUSTOMER_EMAIL_FROM` as Cloudflare Worker secrets; also set a dedicated stable random `CUSTOMER_AUTH_HMAC_SECRET` (at least 32 characters). Do not reuse the activation-code HMAC key. Without these values, public signup fails closed with HTTP 503. The customer email flow is intentionally separate from Supabase Auth so public registration does not enable or weaken operator accounts or MFA.
 
 Generate a dedicated HMAC secret locally (never commit or paste it into chat), then set it as a Cloudflare Worker secret:
 
