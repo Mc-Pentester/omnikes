@@ -137,6 +137,6 @@ $$;
 revoke all on function public.license_customer_start_verification(text,text,text,timestamptz) from public,anon,authenticated;
 revoke all on function public.license_customer_verify_email(text,text,text,timestamptz) from public,anon,authenticated;
 revoke all on function public.license_customer_resolve_session(text) from public,anon,authenticated;
-grant execute on function public.license_customer_start_verification(text,text,timestamptz) to service_role;
+grant execute on function public.license_customer_start_verification(text,text,text,timestamptz) to service_role;
 grant execute on function public.license_customer_verify_email(text,text,text,timestamptz) to service_role;
 grant execute on function public.license_customer_resolve_session(text) to service_role;
