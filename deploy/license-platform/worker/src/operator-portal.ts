@@ -322,15 +322,35 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
     return cell;
   };
   const makeTable = (headers, rows) => {
+    const pageSize = 10;
+    let page = 0;
+    const wrapper = document.createElement('div');
     const table = document.createElement('table');
     const head = document.createElement('thead');
     const headRow = document.createElement('tr');
     headers.forEach((header) => { const th = document.createElement('th'); th.textContent = header; headRow.appendChild(th); });
     head.appendChild(headRow); table.appendChild(head);
     const body = document.createElement('tbody');
-    rows.forEach((row) => body.appendChild(row));
+    const controls = document.createElement('div');
+    controls.style.cssText = 'display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:10px;color:var(--muted);font-size:12px';
+    const previous = document.createElement('button'); previous.type = 'button'; previous.className = 'small secondary'; previous.textContent = 'Précédent';
+    const next = document.createElement('button'); next.type = 'button'; next.className = 'small secondary'; next.textContent = 'Suivant';
+    const summary = document.createElement('span');
+    const renderPage = () => {
+      const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+      page = Math.min(page, pages - 1);
+      body.replaceChildren(...rows.slice(page * pageSize, (page + 1) * pageSize));
+      summary.textContent = rows.length + ' élément(s) · page ' + (page + 1) + ' / ' + pages;
+      previous.disabled = page === 0; next.disabled = page >= pages - 1;
+      controls.classList.toggle('hidden', rows.length <= pageSize);
+    };
+    previous.addEventListener('click', () => { page -= 1; renderPage(); });
+    next.addEventListener('click', () => { page += 1; renderPage(); });
     table.appendChild(body);
-    return table;
+    controls.append(previous, summary, next);
+    wrapper.append(table, controls);
+    renderPage();
+    return wrapper;
   };
   const actionButton = (label, action, danger) => {
     const button = document.createElement('button');
@@ -411,10 +431,18 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
     const rows = state.installations.map((installation) => {
       const row = document.createElement('tr');
       makeCell(row, installation.installationKey);
-      makeCell(row, installation.appVersion);
-      makeCell(row, statusName(installation.status));
+      makeCell(row, installation.id);
+      makeCell(row, installation.appVersion || '—');
+      const statusCell = makeCell(row, statusName(installation.status));
+      const statusBadge = document.createElement('span');
+      statusBadge.className = 'pill ' + (installation.status === 'ACTIVE' ? 'ok' : 'bad');
+      statusBadge.textContent = statusName(installation.status);
+      statusCell.replaceChildren(statusBadge);
       makeCell(row, formatDate(installation.activatedAt));
       makeCell(row, formatDate(installation.lastSeenAt));
+      makeCell(row, formatDate(installation.revokedAt));
+      const eventCount = state.events.filter((event) => event.installationId === installation.id).length;
+      makeCell(row, String(eventCount) + ' événement(s) récent(s)');
       const actions = document.createElement('td'); actions.className = 'actions';
       if (installation.status === 'ACTIVE') {
         actions.appendChild(actionButton('Révoquer', async () => {
@@ -422,13 +450,21 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
           await api('/operator/installations/' + encodeURIComponent(installation.id) + '/revoke', {
             method: 'POST', body: JSON.stringify({ reason: 'Révocation depuis le portail opérateur' })
           });
-          await loadOrganizationDetails();
+          await refreshAll();
         }, true));
+      } else if (installation.status === 'REVOKED') {
+        actions.appendChild(actionButton('Réactiver', async () => {
+          if (!confirm('Réactiver cette installation ? Son abonnement doit être valide et son secret d’installation conservé.')) return;
+          await api('/operator/installations/' + encodeURIComponent(installation.id) + '/reactivate', {
+            method: 'POST', body: JSON.stringify({})
+          });
+          await refreshAll();
+        }, false));
       }
       row.appendChild(actions);
       return row;
     });
-    host.appendChild(makeTable(['Installation','Version','Statut','Activation','Dernier contact','Action'], rows));
+    host.appendChild(makeTable(['Clé installation','ID interne','Version','Statut','Activation','Dernier contact','Révocation','Journal récent','Action'], rows));
   };
   const renderEvents = () => {
     const host = $('events'); host.replaceChildren();
