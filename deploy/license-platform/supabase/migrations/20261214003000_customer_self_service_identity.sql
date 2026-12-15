@@ -46,7 +46,7 @@ begin
   if length(v_email) > 254 or v_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'
      or length(trim(coalesce(p_display_name,''))) < 2 or length(p_display_name) > 160
      or p_challenge_hash !~ '^[0-9a-f]{64}$'
-     or p_expires_at > now() + interval '20 minutes' then
+     or p_expires_at <= now() or p_expires_at > now() + interval '20 minutes' then
     raise exception 'INVALID_CUSTOMER_VERIFICATION_REQUEST' using errcode='22023';
   end if;
   insert into public.license_customer_email_challenges(email,challenge_hash,display_name,expires_at,attempts,consumed_at)
