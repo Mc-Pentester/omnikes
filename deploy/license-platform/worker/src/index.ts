@@ -238,22 +238,29 @@ async function supabaseRpc<T>(env: Env, fn: string, body: JsonObject): Promise<T
   return payload as T;
 }
 
+type PaymentActivationDelivery = {
+  code: string | null;
+  state: "READY" | "REDEEMED" | "EXPIRED" | "NOT_CONFIGURED" | "NOT_SETTLED";
+};
+
 async function ensurePaymentActivationCode(
   env: Env,
   reference: string,
-): Promise<string | null> {
-  if (!env.ACTIVATION_CODE_HMAC_SECRET) return null;
+): Promise<PaymentActivationDelivery> {
+  if (!env.ACTIVATION_CODE_HMAC_SECRET) return { code: null, state: "NOT_CONFIGURED" };
   const payment = await supabaseRpc<JsonObject>(env, "license_payment_get_checkout", {
     p_reference: reference,
   });
-  if (payment.status !== "SUCCEEDED") return null;
+  if (payment.status !== "SUCCEEDED") return { code: null, state: "NOT_SETTLED" };
   const code = await derivePaymentActivationCode(env.ACTIVATION_CODE_HMAC_SECRET, reference);
-  await supabaseRpc<JsonObject>(env, "license_payment_issue_activation_code", {
+  const issuance = await supabaseRpc<JsonObject>(env, "license_payment_issue_activation_code", {
     p_reference: reference,
     p_code_hash: await sha256(code),
     p_expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
   });
-  return code;
+  const state = issuance.state;
+  if (state === "REDEEMED" || state === "EXPIRED") return { code: null, state };
+  return { code, state: "READY" };
 }
 
 async function operatorEmail(request: Request, env: Env): Promise<string | null> {
@@ -473,13 +480,13 @@ export default {
         const result = await supabaseRpc<JsonObject>(env, "license_payment_get_checkout", {
           p_reference: checkoutStatus[1],
         });
-        const activationCode = result.status === "SUCCEEDED"
+        const delivery = result.status === "SUCCEEDED"
           ? await ensurePaymentActivationCode(env, checkoutStatus[1])
-          : null;
+          : { code: null, state: "NOT_SETTLED" as const };
         return json({
           status: result.status,
-          ...(activationCode ? { activationCode } : {}),
-          activationCodeAvailable: Boolean(activationCode),
+          ...(delivery.code ? { activationCode: delivery.code } : {}),
+          activationCodeState: delivery.state,
         }, 200, allowedOrigin);
       }
 
@@ -549,7 +556,7 @@ export default {
           (isCard ? '<script nonce="' + nonce + '" src="https://api.tranzak.co/js/tranzak-card.js"></script>' : "") +
           "<script nonce=\"" + nonce + "\">" + cardScript +
           "async function refresh(){try{const r=await fetch(location.pathname+'/status',{cache:'no-store'});" +
-          "const d=await r.json();if(d.status==='SUCCEEDED'){if(d.activationCode){document.getElementById('status').textContent='Paiement confirmé. Votre code d’activation OmniKès : '+d.activationCode;const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}else{document.getElementById('status').textContent='Paiement confirmé. Préparation de votre code d’activation…';}}" +
+          "const d=await r.json();if(d.status==='SUCCEEDED'){if(d.activationCode){document.getElementById('status').textContent='Paiement confirmé. Votre code d’activation OmniKès : '+d.activationCode;const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}else if(d.activationCodeState==='REDEEMED'){document.getElementById('status').textContent='Votre code a déjà été utilisé pour activer OmniKès.';clearInterval(timer);}else if(d.activationCodeState==='EXPIRED'){document.getElementById('status').textContent='Votre code d’activation a expiré. Contactez le support OmniKès.';clearInterval(timer);}else if(d.activationCodeState==='NOT_CONFIGURED'){document.getElementById('status').textContent='Paiement confirmé. La délivrance du code doit être configurée. Contactez le support.';clearInterval(timer);}else{document.getElementById('status').textContent='Paiement confirmé. Préparation de votre code d’activation…';}}" +
           "else if(d.status==='FAILED'){document.getElementById('status').textContent='Paiement échoué. Contactez l’opérateur.';const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}}catch(e){}}" +
           "const timer=setInterval(refresh,4000);refresh();</script></body></html>";
         return new Response(html, { status: 200, headers: {
