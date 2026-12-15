@@ -99,3 +99,29 @@ revoke all on function public.license_payment_issue_activation_code(text,text,ti
   from public, anon, authenticated;
 grant execute on function public.license_payment_issue_activation_code(text,text,timestamptz)
   to service_role;
+
+-- Keep the public checkout status payload minimal; the Worker derives the
+-- activation credential from its server-only HMAC secret after this lookup.
+create or replace function public.license_payment_get_checkout(p_reference text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare v_payment public.license_payments%rowtype;
+begin
+  select * into v_payment from public.license_payments where reference = p_reference;
+  if not found then raise exception 'PAYMENT_NOT_FOUND' using errcode = 'P0001'; end if;
+  return jsonb_build_object(
+    'reference', v_payment.reference, 'status', v_payment.status,
+    'paymentMethod', v_payment.payment_method, 'planCode', v_payment.plan_code,
+    'billingInterval', v_payment.billing_interval, 'amount', v_payment.charged_amount,
+    'currency', v_payment.charged_currency, 'checkoutUrl', v_payment.checkout_url,
+    'clientSecret', v_payment.client_secret, 'publishableKey', v_payment.publishable_key,
+    'organizationId', v_payment.organization_id
+  );
+end;
+$$;
+
+revoke all on function public.license_payment_get_checkout(text) from public, anon, authenticated;
+grant execute on function public.license_payment_get_checkout(text) to service_role;
