@@ -20,7 +20,8 @@ function databaseConnection() {
   if (!raw) throw new Error('DATABASE_URL is required');
 
   const url = new URL(raw);
-  const password = url.password;
+  // URL.password retains percent-encoding; libpq expects the decoded password in PGPASSWORD.
+  const password = decodeURIComponent(url.password);
   url.password = '';
   url.searchParams.delete('schema');
   return { connection: url.toString(), password };
