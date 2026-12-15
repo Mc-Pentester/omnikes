@@ -534,6 +534,81 @@ export default {
         return json({ customer: result }, 200, allowedOrigin);
       }
 
+      if (request.method === "POST" && url.pathname === "/customer/payments") {
+        if (!env.TRANZAK_API_KEY) return json({ error: "PAYMENT_PROVIDER_NOT_CONFIGURED" }, 503, allowedOrigin);
+        const bearer = readBearer(request);
+        if (!bearer) return json({ error: "CUSTOMER_SESSION_REQUIRED" }, 401, allowedOrigin);
+        const body = await readObject(request);
+        const planCode = typeof body?.planCode === "string" ? body.planCode : "";
+        const billingInterval = typeof body?.billingInterval === "string" ? body.billingInterval : "";
+        const paymentMethod = typeof body?.paymentMethod === "string" ? body.paymentMethod : "";
+        if (!["OMNIKES_149","OMNIKES_249","OMNIKES_299"].includes(planCode) ||
+            !["MONTHLY","ANNUAL"].includes(billingInterval) ||
+            !["moncash","natcash","card"].includes(paymentMethod)) {
+          return json({ error: "INVALID_CUSTOMER_PAYMENT_REQUEST" }, 400, allowedOrigin);
+        }
+        const reference = "OKS-" + crypto.randomUUID();
+        const intent = await supabaseRpc<{
+          amount: number; currency: string; reference: string; status: string;
+          customerName: string; customerEmail: string;
+        }>(env, "license_customer_create_payment_intent", {
+          p_session_hash: await sha256(bearer),
+          p_reference: reference,
+          p_plan_code: planCode,
+          p_billing_interval: billingInterval,
+          p_payment_method: paymentMethod,
+        });
+        let providerPayment: Awaited<ReturnType<typeof createTranzakPayment>>;
+        try {
+          providerPayment = await createTranzakPayment(env.TRANZAK_API_KEY, {
+            amount: Number(intent.amount),
+            currency: "USD",
+            paymentMethod: paymentMethod as "moncash" | "natcash" | "card",
+            customerName: intent.customerName,
+            customerEmail: intent.customerEmail,
+            reference,
+            description: "Abonnement OmniKes " + planCode + " " + billingInterval,
+          });
+        } catch (error) {
+          if (isTranzakCreationUncertain(error)) {
+            await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
+            return json({
+              reference, status: "CREATION_UNKNOWN",
+              error: "PAYMENT_RECONCILIATION_PENDING",
+              message: "La demande est en cours de vérification par le prestataire. Ne relancez pas le paiement.",
+            }, 202, allowedOrigin);
+          }
+          await supabaseRpc(env, "license_payment_mark_creation_failed", {
+            p_reference: reference,
+            p_reason: error instanceof Error ? error.message.slice(0, 80) : "provider_rejected",
+          });
+          return json({ error: "PAYMENT_PROVIDER_REJECTED" }, 502, allowedOrigin);
+        }
+        if ((paymentMethod === "card" && (!providerPayment.client_secret || !providerPayment.publishable_key)) ||
+            (paymentMethod !== "card" && !providerPayment.payment_url)) {
+          await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
+          return json({ error: "PAYMENT_PROVIDER_INVALID_RESPONSE" }, 502, allowedOrigin);
+        }
+        const mappedStatus = providerPayment.status === "processing" ? "PROCESSING" : "PENDING";
+        await supabaseRpc(env, "license_payment_attach_provider", {
+          p_reference: reference,
+          p_transaction_id: providerPayment.transaction_id,
+          p_status: mappedStatus,
+          p_charged_amount: Number(providerPayment.amount),
+          p_charged_currency: providerPayment.currency,
+          p_checkout_url: providerPayment.payment_url ?? null,
+          p_client_secret: providerPayment.client_secret ?? null,
+          p_publishable_key: providerPayment.publishable_key ?? null,
+          p_provider_metadata: tranzakProviderMetadata(providerPayment),
+        });
+        const checkoutBase = (env.PUBLIC_CHECKOUT_BASE_URL || url.origin).replace(/\/$/, "");
+        return json({
+          reference, status: mappedStatus, amount: providerPayment.amount,
+          currency: providerPayment.currency, paymentMethod,
+          checkoutUrl: checkoutBase + "/checkout/" + encodeURIComponent(reference),
+        }, 201, allowedOrigin);
+      }
+
       if (request.method === "POST" && url.pathname === "/v1/payments/tranzak/webhook") {
         if (!env.TRANZAK_API_KEY || !env.TRANZAK_WEBHOOK_SECRET) {
           return json({ error: "PAYMENT_PROVIDER_NOT_CONFIGURED" }, 503, allowedOrigin);
