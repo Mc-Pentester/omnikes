@@ -1,3 +1,16 @@
+-- Extend the audit-event allowlist for the operator reactivation action.
+alter table public.license_events
+  drop constraint if exists license_events_event_type_check;
+alter table public.license_events
+  add constraint license_events_event_type_check
+  check (event_type in (
+    'ORGANIZATION_CREATED','SUBSCRIPTION_CREATED','SUBSCRIPTION_UPDATED',
+    'SUBSCRIPTION_EXPIRED','PAYMENT_CREATED','PAYMENT_SUCCEEDED','PAYMENT_FAILED',
+    'PAYMENT_REFUNDED','ACTIVATION_CODE_ISSUED','INSTALLATION_ACTIVATED',
+    'LICENSE_REFRESHED','INSTALLATION_REVOKED','INSTALLATION_BLOCKED',
+    'INSTALLATION_REACTIVATED'
+  ));
+
 -- Safely restore a previously revoked installation without changing its identity or secret.
 create or replace function public.license_operator_reactivate_installation(
   p_actor_email text, p_installation_id uuid
