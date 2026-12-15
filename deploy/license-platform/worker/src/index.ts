@@ -133,7 +133,7 @@ export async function derivePaymentActivationCode(secret: string, reference: str
     key,
     new TextEncoder().encode("omnikes-payment-activation|" + reference),
   );
-  return "OKS-" + b64url(new Uint8Array(signature)).toUpperCase();
+  return "OKS-" + b64url(new Uint8Array(signature)).replace(/_/g, "-").toUpperCase();
 }
 
 async function sha256(value: string): Promise<string> {
