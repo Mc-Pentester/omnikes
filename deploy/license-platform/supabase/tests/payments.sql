@@ -98,7 +98,9 @@ begin
   v_activation_code_id := (v_activation_code->>'activationCodeId')::uuid;
   if v_activation_code_id is null
      or (v_activation_code_retry->>'activationCodeId')::uuid <> v_activation_code_id
-     or v_activation_code_retry->>'existing' <> 'true' then
+     or v_activation_code_retry->>'existing' <> 'true'
+     or v_activation_code->>'state' <> 'READY'
+     or v_activation_code_retry->>'state' <> 'READY' then
     raise exception 'Payment activation-code issuance is not idempotent';
   end if;
   if (select count(*) from public.license_activation_codes where payment_id = v_payment_id) <> 1 then
