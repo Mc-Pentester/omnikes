@@ -152,12 +152,21 @@ npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 npx wrangler secret put SUPABASE_PUBLISHABLE_KEY
 npx wrangler secret put PLATFORM_OPERATOR_EMAILS
 npx wrangler secret put LICENSE_ED25519_PRIVATE_KEY_PKCS8
+npx wrangler secret put ACTIVATION_CODE_HMAC_SECRET
 npm run deploy
 ```
 
 Set `ALLOWED_ORIGIN` in `wrangler.toml` to the exact trusted browser origin before deployment. For a custom domain, add a Worker route/custom domain in Cloudflare and update the license issuer in `src/index.ts` to that stable HTTPS origin before issuing production licenses.
 
 The audit actor is the verified Supabase Auth email identity. Require a confirmed account, the configured operator allowlist and a verified TOTP factor (AAL2).
+
+Generate a dedicated HMAC secret locally (never commit or paste it into chat), then set it as a Cloudflare Worker secret:
+
+```sh
+openssl rand -base64 48 | npx wrangler secret put ACTIVATION_CODE_HMAC_SECRET
+```
+
+The secret must be at least 32 characters and must remain stable: rotating it changes the deterministic code for any checkout reference. Do not rotate it without a planned migration/recovery procedure. The checkout page displays the code only after Tranzak has been independently verified and database settlement succeeds. The code expires 30 days after payment and is single-use.
 
 ## API examples
 
@@ -296,9 +305,7 @@ entitlement resolver then keeps historical read/export access.
   support and customer mandate from the provider.
 - Manual operator activation, extension, suspension, cancellation, free access
   and activation-code issuance remain available.
-- The current integration does not send email reminders and does not
-  automatically issue a new activation code to a first-time installation.
-  Those are separate follow-up workflows.
+- After a provider-confirmed successful payment, the Worker derives a deterministic one-time activation code from the high-entropy checkout reference using a server-only HMAC secret. Only its SHA-256 hash is stored; the checkout status endpoint reveals the code to the holder of that private checkout link. Issuance is idempotent and linked to the payment. This completes payment-to-activation for an organization/payment intent already created by an operator; public customer registration, verified customer identity, and email delivery remain separate work.
 - Refund/dispute events are not yet wired to automatic subscription suspension;
   they must remain an operator-reviewed exception until a clear policy is set.
 
