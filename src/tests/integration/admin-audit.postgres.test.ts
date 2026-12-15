@@ -10,6 +10,7 @@ describe('Administration audit runtime - PostgreSQL', () => {
   let cashierId = '';
   let orgAId = '';
   let orgBId = '';
+  const createdAuditLogIds: string[] = [];
 
   const previousSessionSecret = process.env.SESSION_SECRET;
 
@@ -26,6 +27,33 @@ describe('Administration audit runtime - PostgreSQL', () => {
     cashierId = cashier.id;
     orgAId = orgA.id;
     orgBId = orgB.id;
+
+    const auditEvents = await Promise.all([
+      prisma.auditLog.create({
+        data: {
+          userId: adminId,
+          organizationId: orgAId,
+          action: 'ORGANIZATION_UPDATED',
+          module: 'organization',
+          entityType: 'Organization',
+          entityId: orgAId,
+          metadata: { source: 'admin-audit-postgres-test' },
+        },
+        select: { id: true },
+      }),
+      prisma.auditLog.create({
+        data: {
+          organizationId: orgBId,
+          action: 'ORGANIZATION_UPDATED',
+          module: 'organization',
+          entityType: 'Organization',
+          entityId: orgBId,
+          metadata: { source: 'admin-audit-postgres-test' },
+        },
+        select: { id: true },
+      }),
+    ]);
+    createdAuditLogIds.push(...auditEvents.map((event) => event.id));
   });
 
   async function cookieFor(userId: string) {
@@ -43,6 +71,9 @@ describe('Administration audit runtime - PostgreSQL', () => {
   }
 
   afterAll(async () => {
+    if (createdAuditLogIds.length > 0) {
+      await prisma.auditLog.deleteMany({ where: { id: { in: createdAuditLogIds } } });
+    }
     await prisma.$disconnect();
     if (previousSessionSecret === undefined) {
       delete process.env.SESSION_SECRET;
