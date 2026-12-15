@@ -22,7 +22,8 @@ import {
 } from '@omnikes/services/subscription-entitlement.service';
 
 const installationId = 'test-installation-00000001';
-const organizationId = 'org-central-license-test';
+const organizationId = 'local_org_cuid_test';
+const centralOrganizationId = 'f972bf9d-2a07-4e2e-8e0d-c27f234b5f08';
 const now = Math.floor(Date.now() / 1000);
 const subscriptionExpiresAt = new Date((now + 30 * 86400) * 1000).toISOString();
 let privateKey: CryptoKey;
@@ -63,7 +64,7 @@ async function createToken(overrides: Record<string, unknown> = {}) {
     iss: 'https://licenses.omnikes.com',
     aud: 'omnikes-desktop',
     jti: 'license-test-jti',
-    organizationId,
+    organizationId: centralOrganizationId,
     installationId,
     subscriptionId: 'subscription-test-id',
     plan: 'OMNIKES_249',
@@ -93,6 +94,7 @@ const organization = (centralLicenseToken: string | null, centralLicenseInstalla
   subscriptionPlan: 'OMNIKES_299',
   subscriptionExpiresAt: new Date(Date.now() + 365 * 86400 * 1000),
   centralLicenseToken,
+  centralLicenseOrganizationId: centralOrganizationId,
   centralLicenseInstallationId,
 });
 
@@ -150,6 +152,25 @@ describe('central signed license cache', () => {
 });
 
 describe('central license activation claim diagnostics', () => {
+  it('accepts a signed central UUID different from the local CUID and persists the mapping', async () => {
+    const token = await createToken();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ license: token }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )));
+    try {
+      await expect(activateCentralLicense(organizationId, 'ABCD-EFGH-IJKL-MNOP-QRST'))
+        .resolves.toMatchObject({ status: 'ACTIVE', plan: 'OMNIKES_249' });
+      const update = vi.mocked((await import('@omnikes/lib/prisma')).prisma.organization.update);
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: organizationId },
+        data: expect.objectContaining({ centralLicenseOrganizationId: centralOrganizationId }),
+      }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   const invalidClaims: Array<{
     label: string;
     overrides: Record<string, unknown>;
