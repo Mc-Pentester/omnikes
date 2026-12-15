@@ -457,7 +457,8 @@ export async function syncCentralLicense(organizationId: string, force = false) 
   if (organization.centralLicenseInstallationId !== identity.installationId) {
     throw new CentralLicenseError('INSTALLATION_ID_MISMATCH', 403);
   }
-  if (!force && organization.centralLicenseToken && organization.centralLicenseLastSyncAt &&
+  if (!force && organization.centralLicenseOrganizationId &&
+      organization.centralLicenseToken && organization.centralLicenseLastSyncAt &&
       Date.now() - organization.centralLicenseLastSyncAt.getTime() < HEARTBEAT_INTERVAL_MS) {
     try {
       const cachedClaims = await verifyLicenseToken(
