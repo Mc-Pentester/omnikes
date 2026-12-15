@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
         subscriptionPlan: true,
         subscriptionExpiresAt: true,
         centralLicenseToken: true,
+        centralLicenseOrganizationId: true,
         centralLicenseInstallationId: true,
         centralLicenseOfflineUntil: true,
         centralLicenseLastSyncAt: true,
