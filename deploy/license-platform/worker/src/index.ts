@@ -21,6 +21,7 @@ export interface Env {
   ALLOWED_ORIGIN?: string;
   TRANZAK_API_KEY?: string;
   TRANZAK_WEBHOOK_SECRET?: string;
+  ACTIVATION_CODE_HMAC_SECRET?: string;
   PUBLIC_CHECKOUT_BASE_URL?: string;
 }
 
@@ -114,6 +115,25 @@ async function getLicensePublicKeySpki(env: Env): Promise<string> {
   if (spki.length !== 44) throw new Error("LICENSE_PUBLIC_KEY_DERIVATION_FAILED");
   cachedPublicKeySpki = btoa(String.fromCharCode(...spki));
   return cachedPublicKeySpki;
+}
+
+export async function derivePaymentActivationCode(secret: string, reference: string): Promise<string> {
+  if (secret.length < 32 || reference.length < 16 || reference.length > 80) {
+    throw new Error("PAYMENT_ACTIVATION_CODE_CONFIGURATION_INVALID");
+  }
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode("omnikes-payment-activation|" + reference),
+  );
+  return "OKS-" + b64url(new Uint8Array(signature)).toUpperCase();
 }
 
 async function sha256(value: string): Promise<string> {
@@ -216,6 +236,24 @@ async function supabaseRpc<T>(env: Env, fn: string, body: JsonObject): Promise<T
     throw new Error(message);
   }
   return payload as T;
+}
+
+async function ensurePaymentActivationCode(
+  env: Env,
+  reference: string,
+): Promise<string | null> {
+  if (!env.ACTIVATION_CODE_HMAC_SECRET) return null;
+  const payment = await supabaseRpc<JsonObject>(env, "license_payment_get_checkout", {
+    p_reference: reference,
+  });
+  if (payment.status !== "SUCCEEDED") return null;
+  const code = await derivePaymentActivationCode(env.ACTIVATION_CODE_HMAC_SECRET, reference);
+  await supabaseRpc<JsonObject>(env, "license_payment_issue_activation_code", {
+    p_reference: reference,
+    p_code_hash: await sha256(code),
+    p_expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
+  });
+  return code;
 }
 
 async function operatorEmail(request: Request, env: Env): Promise<string | null> {
@@ -422,6 +460,11 @@ export default {
             p_currency: verified.currency,
             p_provider_metadata: providerMetadata,
           });
+        if (event.event === "payment.success" && isObject(result) && result.status === "SUCCEEDED") {
+          // Code derivation is deterministic per high-entropy checkout reference.
+          // Repeated webhooks therefore reuse the same hashed, single-use code.
+          await ensurePaymentActivationCode(env, verified.reference);
+        }
         return json({ received: true, result }, 200, allowedOrigin);
       }
 
@@ -430,7 +473,14 @@ export default {
         const result = await supabaseRpc<JsonObject>(env, "license_payment_get_checkout", {
           p_reference: checkoutStatus[1],
         });
-        return json({ status: result.status }, 200, allowedOrigin);
+        const activationCode = result.status === "SUCCEEDED"
+          ? await ensurePaymentActivationCode(env, checkoutStatus[1])
+          : null;
+        return json({
+          status: result.status,
+          ...(activationCode ? { activationCode } : {}),
+          activationCodeAvailable: Boolean(activationCode),
+        }, 200, allowedOrigin);
       }
 
       const checkoutPage = url.pathname.match(/^\/checkout\/([A-Za-z0-9_-]{16,80})\/?$/);
