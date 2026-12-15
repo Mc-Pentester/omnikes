@@ -175,7 +175,7 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
       </div>
     </section>
   </div>
-  <section class="panel" style="margin-top:16px"><div class="section-head"><h3>Événements récents</h3><span class="muted">100 derniers événements</span></div><div id="events" class="table-wrap"><div class="empty">Chargement…</div></div></section>
+  <section class="panel" style="margin-top:16px"><div class="section-head"><h3>Événements récents</h3><span class="muted">250 derniers événements</span></div><div id="events" class="table-wrap"><div class="empty">Chargement…</div></div></section>
   <div class="foot">Les actions sont journalisées côté plateforme. Ne partagez jamais les codes d’activation dans un canal public.</div>
   </div>
 </main>
@@ -475,11 +475,12 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
       makeCell(row, formatDate(event.createdAt));
       makeCell(row, orgNames.get(event.organizationId) || event.organizationId || '—');
       makeCell(row, event.eventType);
+      makeCell(row, event.installationId || '—');
       makeCell(row, (event.actorType || '') + (event.actorId ? ' · ' + event.actorId : ''));
       makeCell(row, JSON.stringify(event.metadata || {}));
       return row;
     });
-    host.appendChild(makeTable(['Date','Organisation','Événement','Acteur','Métadonnées'], rows));
+    host.appendChild(makeTable(['Date','Organisation','Événement','Installation ID','Acteur','Métadonnées'], rows));
   };
   const loadOrganizationDetails = async () => {
     if (!state.selected) return;
@@ -502,7 +503,7 @@ export function renderOperatorPortal(_actorEmail: string, nonce: string): string
     const results = await Promise.all([
       api('/operator/dashboard'),
       api('/operator/organizations'),
-      api('/operator/events?limit=100')
+      api('/operator/events?limit=250')
     ]);
     state.dashboard = results[0] || {};
     state.organizations = results[1].organizations || [];
