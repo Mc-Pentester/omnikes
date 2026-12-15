@@ -335,7 +335,7 @@ let email="",sessionToken="";
 const statusBox=document.getElementById("status");
 const post=async(path,data,token)=>{const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(data)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.message||d.error||"Une erreur est survenue.");return d;};
 document.getElementById("signup").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);email=String(f.get("email")).trim().toLowerCase();const organizationName=String(f.get("organizationName")).trim();const b=document.getElementById("signup-btn");b.disabled=true;try{await post("/customer/signup",{email,organizationName});document.getElementById("signup-step").classList.add("hidden");document.getElementById("verify-step").classList.remove("hidden");statusBox.textContent="Si cette adresse peut être utilisée, un code de vérification vient d'être envoyé."; }catch(err){statusBox.textContent=err.message;}finally{b.disabled=false;}});
-document.getElementById("verify").addEventListener("submit",async e=>{e.preventDefault();const code=String(new FormData(e.target).get("code")).trim();try{const d=await post("/customer/verify",{email,code});sessionToken=d.sessionToken;document.getElementById("verify-step").classList.add("hidden");document.getElementById("plan-step").classList.remove("hidden");statusBox.textContent="Adresse vérifiée. Votre essai Professionnel de 7 jours est actif. Vous pouvez aussi choisir un abonnement payant."; }catch(err){statusBox.textContent=err.message;}});
+document.getElementById("verify").addEventListener("submit",async e=>{e.preventDefault();const code=String(new FormData(e.target).get("code")).trim();try{const d=await post("/customer/verify",{email,code});sessionToken=d.sessionToken;document.getElementById("verify-step").classList.add("hidden");document.getElementById("plan-step").classList.remove("hidden");statusBox.textContent="Adresse vérifiée. Votre essai Professionnel de 7 jours est actif."+(d.activationCode?"\\nVotre code d’activation OmniKès : "+d.activationCode+"\\nSaisissez ce code dans Administration → Licence dans l’application Windows.":"\\nLe code d’essai est déjà utilisé ou indisponible.")+"\\nVous pouvez aussi choisir un abonnement payant ci-dessous."; }catch(err){statusBox.textContent=err.message;}});
 document.getElementById("payment").addEventListener("submit",async e=>{e.preventDefault();if(!sessionToken){statusBox.textContent="Votre session a expiré. Recommencez la vérification de votre adresse.";return;}const f=new FormData(e.target);const b=e.target.querySelector("button");b.disabled=true;try{const d=await post("/customer/payments",{planCode:f.get("planCode"),billingInterval:f.get("billingInterval"),paymentMethod:f.get("paymentMethod")},sessionToken);statusBox.textContent="Votre demande de paiement est prête. Redirection vers le paiement sécurisé…";location.assign(d.checkoutUrl);}catch(err){statusBox.textContent=err.message;}finally{b.disabled=false;}});
 </script></body></html>`;
 }
@@ -576,6 +576,14 @@ export default {
         if (result.error === "CUSTOMER_VERIFICATION_INVALID") {
           return json({ error: "CUSTOMER_VERIFICATION_INVALID" }, 400, allowedOrigin);
         }
+        const trialCode = await derivePaymentActivationCode(
+          env.CUSTOMER_AUTH_HMAC_SECRET,
+          "TRIAL|" + String(result.email) + "|" + String(result.organizationId),
+        );
+        const trialCodeState = await supabaseRpc<JsonObject>(env, "license_customer_issue_trial_activation_code", {
+          p_session_hash: sessionHash,
+          p_code_hash: await sha256(trialCode),
+        });
         return json({
           verified: true,
           email: result.email,
@@ -583,6 +591,9 @@ export default {
           sessionToken,
           sessionExpiresAt: result.sessionExpiresAt,
           trial: { plan: "Professionnel", durationDays: 7 },
+          ...(trialCodeState.state === "READY" ? { activationCode: trialCode } : {}),
+          activationCodeState: trialCodeState.state,
+          activationCodeExpiresAt: trialCodeState.expiresAt,
         }, 200, allowedOrigin);
       }
 
