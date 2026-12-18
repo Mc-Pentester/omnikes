@@ -83,3 +83,17 @@ test("unknown active plans fail closed without granting capabilities", () => {
     [],
   );
 });
+
+test("PERPETUAL grants the complete Enterprise catalogue without an expiry", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("OMNIKES_299", "PERPETUAL", null), now),
+    [...LICENSE_CAPABILITIES],
+  );
+});
+
+test("PERPETUAL fails closed unless it is paired with Enterprise", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("OMNIKES_249", "PERPETUAL", null), now),
+    [],
+  );
+});

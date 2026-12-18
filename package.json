@@ -74,6 +74,9 @@
     "browserslist": "4.29.3",
     "zod": "$zod",
     "undici": "8.12.4",
-    "effect": "3.22.1"
+    "effect": "3.22.1",
+    "sharp": {
+      "semver": "7.8.6"
+    }
   }
 }

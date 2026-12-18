@@ -103,6 +103,69 @@ const organization = (centralLicenseToken: string | null, centralLicenseInstalla
 });
 
 describe('central signed license cache', () => {
+  it('accepts a correctly signed perpetual Enterprise token without an expiry', async () => {
+    const perpetualCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
+      evaluateSubscriptionEntitlement({
+        subscriptionStatus: 'PERPETUAL',
+        subscriptionPlan: 'OMNIKES_299',
+        subscriptionExpiresAt: null,
+      }, capability, 'WRITE', new Date(now * 1000)).allowed,
+    );
+    const token = await createToken({
+      licenseTerm: 'PERPETUAL',
+      status: 'PERPETUAL',
+      plan: 'OMNIKES_299',
+      subscriptionExpiresAt: null,
+      capabilities: perpetualCapabilities,
+      exp: 253402300799,
+      offlineUntil: 253402300799,
+    });
+    const snapshot = await getEffectiveSubscriptionSnapshot(organization(token, installationId));
+    expect(snapshot).toEqual({
+      subscriptionStatus: 'PERPETUAL',
+      subscriptionPlan: 'OMNIKES_299',
+      subscriptionExpiresAt: null,
+    });
+  });
+
+  it('does not call the licensing service again for a valid perpetual license', async () => {
+    const perpetualCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
+      evaluateSubscriptionEntitlement({
+        subscriptionStatus: 'PERPETUAL',
+        subscriptionPlan: 'OMNIKES_299',
+        subscriptionExpiresAt: null,
+      }, capability, 'WRITE', new Date(now * 1000)).allowed,
+    );
+    const token = await createToken({
+      licenseTerm: 'PERPETUAL',
+      status: 'PERPETUAL',
+      plan: 'OMNIKES_299',
+      subscriptionExpiresAt: null,
+      capabilities: perpetualCapabilities,
+      exp: 253402300799,
+      offlineUntil: 253402300799,
+    });
+    const organizationModel = (await import('@omnikes/lib/prisma')).prisma.organization;
+    vi.mocked(organizationModel.findUnique).mockResolvedValue({
+      centralLicenseOrganizationId: centralOrganizationId,
+      centralLicenseInstallationId: installationId,
+      centralLicenseLastSyncAt: new Date(0),
+      centralLicenseToken: token,
+    } as never);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(syncCentralLicense(organizationId, true)).resolves.toMatchObject({
+        configured: true,
+        synced: false,
+        reason: 'PERPETUAL_LICENSE_LOCAL_ONLY',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('preserves the existing local-first trial before central activation', async () => {
     const snapshot = await getEffectiveSubscriptionSnapshot(organization(null, null));
     expect(snapshot.subscriptionStatus).toBe('ACTIVE');

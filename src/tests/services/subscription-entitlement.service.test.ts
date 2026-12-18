@@ -95,4 +95,27 @@ describe('evaluateSubscriptionEntitlement', () => {
       .toEqual({ allowed: true, reason: 'HISTORICAL_READ_ONLY' });
   });
 
+
+  it('grants all Enterprise capabilities indefinitely to a perpetual license', () => {
+    const perpetual: SubscriptionSnapshot = {
+      subscriptionStatus: 'PERPETUAL',
+      subscriptionPlan: 'OMNIKES_299',
+      subscriptionExpiresAt: null,
+    };
+    expect(evaluateSubscriptionEntitlement(perpetual, 'analytics.consolidated', 'WRITE', now))
+      .toEqual({ allowed: true, reason: 'PLAN_INCLUDED' });
+    expect(evaluateSubscriptionEntitlement(perpetual, 'catalog.centralized', 'WRITE', now))
+      .toEqual({ allowed: true, reason: 'PLAN_INCLUDED' });
+  });
+
+  it('rejects a perpetual license that is not Enterprise', () => {
+    const invalid: SubscriptionSnapshot = {
+      subscriptionStatus: 'PERPETUAL',
+      subscriptionPlan: 'OMNIKES_249',
+      subscriptionExpiresAt: null,
+    };
+    expect(evaluateSubscriptionEntitlement(invalid, 'pos.sales', 'WRITE', now))
+      .toEqual({ allowed: false, reason: 'UNKNOWN_PLAN' });
+  });
+
 });

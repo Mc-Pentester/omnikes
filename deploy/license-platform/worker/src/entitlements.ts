@@ -54,16 +54,19 @@ export function resolveLicenseCapabilities(
   const status = subscription.subscriptionStatus;
   const legacy = status === "LEGACY";
   const free = status === "FREE";
-  const active = legacy || free || status === "TRIAL" || status === "ACTIVE";
+  const perpetual = status === "PERPETUAL";
+  const active = legacy || free || perpetual || status === "TRIAL" || status === "ACTIVE";
   const expiry = subscription.subscriptionExpiresAt
     ? Date.parse(subscription.subscriptionExpiresAt)
     : Number.NaN;
   const expiryIsValid = Number.isFinite(expiry) && expiry > now;
-  const validUntil = legacy || (free ? !subscription.subscriptionExpiresAt || expiryIsValid : expiryIsValid);
+  const validUntil = legacy || perpetual || (free ? !subscription.subscriptionExpiresAt || expiryIsValid : expiryIsValid);
 
   if (!active || !validUntil) return [...READ_EXPORT_CAPABILITIES];
 
   if (free) return [...LICENSE_CAPABILITIES];
+
+  if (perpetual) return subscription.planCode === "OMNIKES_299" ? [...LICENSE_CAPABILITIES] : [];
 
   if (legacy) {
     return LICENSE_CAPABILITIES.filter((capability) => CAPABILITY_LEVEL[capability] === 1);
