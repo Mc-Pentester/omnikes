@@ -30,7 +30,7 @@ export const SUBSCRIPTION_CAPABILITIES: readonly SubscriptionCapability[] = [
   'data.export',
 ];
 
-type SubscriptionStatus = 'NONE' | 'LEGACY' | 'TRIAL' | 'ACTIVE' | 'CANCELLED' | 'EXPIRED' | string;
+type SubscriptionStatus = 'NONE' | 'LEGACY' | 'TRIAL' | 'ACTIVE' | 'PERPETUAL' | 'CANCELLED' | 'EXPIRED' | string;
 
 export interface SubscriptionSnapshot {
   subscriptionStatus: SubscriptionStatus;
@@ -74,13 +74,14 @@ export function evaluateSubscriptionEntitlement(
 ): EntitlementDecision {
   const legacyEssential = subscription.subscriptionStatus === 'LEGACY';
   const freeLicense = subscription.subscriptionStatus === 'FREE';
-  const activeStatus = legacyEssential || freeLicense || subscription.subscriptionStatus === 'TRIAL' || subscription.subscriptionStatus === 'ACTIVE';
+  const perpetualLicense = subscription.subscriptionStatus === 'PERPETUAL';
+  const activeStatus = legacyEssential || freeLicense || perpetualLicense || subscription.subscriptionStatus === 'TRIAL' || subscription.subscriptionStatus === 'ACTIVE';
   const explicitlyExpired = subscription.subscriptionStatus === 'EXPIRED';
   const expiresAt = subscription.subscriptionExpiresAt
     ? new Date(subscription.subscriptionExpiresAt)
     : null;
   const expirationIsValid = Boolean(expiresAt && !Number.isNaN(expiresAt.getTime()) && expiresAt.getTime() > now.getTime());
-  const validUntil = legacyEssential || (freeLicense ? !expiresAt || expirationIsValid : expirationIsValid);
+  const validUntil = legacyEssential || perpetualLicense || (freeLicense ? !expiresAt || expirationIsValid : expirationIsValid);
 
   // Once access expires or is revoked, historical data remains readable and exportable.
   // This is a read-only exception, not permission to create or mutate records.
@@ -101,6 +102,16 @@ export function evaluateSubscriptionEntitlement(
   if (freeLicense) {
     // A platform-granted free license unlocks every registered capability.
     return { allowed: true, reason: 'PLAN_INCLUDED' };
+  }
+
+  if (perpetualLicense) {
+    // PERPETUAL is intentionally restricted to the Enterprise plan.
+    if (subscription.subscriptionPlan !== 'OMNIKES_299') {
+      return { allowed: false, reason: 'UNKNOWN_PLAN' };
+    }
+    return PLAN_LEVEL.OMNIKES_299 >= requiredLevel
+      ? { allowed: true, reason: 'PLAN_INCLUDED' }
+      : { allowed: false, reason: 'CAPABILITY_NOT_INCLUDED' };
   }
 
   if (legacyEssential) {
