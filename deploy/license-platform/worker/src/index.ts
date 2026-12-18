@@ -21,6 +21,11 @@ export interface Env {
   ALLOWED_ORIGIN?: string;
   TRANZAK_API_KEY?: string;
   TRANZAK_WEBHOOK_SECRET?: string;
+  ACTIVATION_CODE_HMAC_SECRET?: string;
+  CUSTOMER_AUTH_HMAC_SECRET?: string;
+  CUSTOMER_AUTH_RATE_LIMITER: RateLimitBinding;
+  RESEND_API_KEY?: string;
+  CUSTOMER_EMAIL_FROM?: string;
   PUBLIC_CHECKOUT_BASE_URL?: string;
 }
 
@@ -114,6 +119,25 @@ async function getLicensePublicKeySpki(env: Env): Promise<string> {
   if (spki.length !== 44) throw new Error("LICENSE_PUBLIC_KEY_DERIVATION_FAILED");
   cachedPublicKeySpki = btoa(String.fromCharCode(...spki));
   return cachedPublicKeySpki;
+}
+
+export async function derivePaymentActivationCode(secret: string, reference: string): Promise<string> {
+  if (secret.length < 32 || reference.length < 16 || reference.length > 80) {
+    throw new Error("PAYMENT_ACTIVATION_CODE_CONFIGURATION_INVALID");
+  }
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode("omnikes-payment-activation|" + reference),
+  );
+  return "OKS-" + b64url(new Uint8Array(signature)).replace(/_/g, "-").toUpperCase();
 }
 
 async function sha256(value: string): Promise<string> {
@@ -216,6 +240,104 @@ async function supabaseRpc<T>(env: Env, fn: string, body: JsonObject): Promise<T
     throw new Error(message);
   }
   return payload as T;
+}
+
+type PaymentActivationDelivery = {
+  code: string | null;
+  state: "READY" | "REDEEMED" | "EXPIRED" | "NOT_CONFIGURED" | "NOT_SETTLED";
+};
+
+async function ensurePaymentActivationCode(
+  env: Env,
+  reference: string,
+): Promise<PaymentActivationDelivery> {
+  if (!env.ACTIVATION_CODE_HMAC_SECRET) return { code: null, state: "NOT_CONFIGURED" };
+  const payment = await supabaseRpc<JsonObject>(env, "license_payment_get_checkout", {
+    p_reference: reference,
+  });
+  if (payment.status !== "SUCCEEDED") return { code: null, state: "NOT_SETTLED" };
+  const code = await derivePaymentActivationCode(env.ACTIVATION_CODE_HMAC_SECRET, reference);
+  const issuance = await supabaseRpc<JsonObject>(env, "license_payment_issue_activation_code", {
+    p_reference: reference,
+    p_code_hash: await sha256(code),
+    p_expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
+  });
+  const state = issuance.state;
+  if (state === "REDEEMED" || state === "EXPIRED") return { code: null, state };
+  return { code, state: "READY" };
+}
+
+async function hmacSha256Hex(secret: string, value: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sendCustomerVerificationEmail(
+  env: Env, email: string, displayName: string, code: string,
+): Promise<void> {
+  if (!env.RESEND_API_KEY || !env.CUSTOMER_EMAIL_FROM) {
+    throw new Error("CUSTOMER_EMAIL_DELIVERY_NOT_CONFIGURED");
+  }
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + env.RESEND_API_KEY,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      from: env.CUSTOMER_EMAIL_FROM,
+      to: [email],
+      subject: "Votre code de vérification OmniKès",
+      text: "Bonjour " + displayName + ",\n\nVotre code de vérification OmniKès est : " + code +
+        "\nIl expire dans 10 minutes. Si vous n'avez pas demandé cette inscription, ignorez ce message.",
+    }),
+  });
+  if (!response.ok) throw new Error("CUSTOMER_EMAIL_DELIVERY_FAILED");
+}
+
+function renderCustomerPortal(nonce: string): string {
+  return `<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compte client OmniKès</title>
+<style>
+:root{font-family:Inter,system-ui,sans-serif;color:#172033;background:#f4f6fb}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+main{width:min(100%,560px);background:white;border:1px solid #e4e8f0;border-radius:20px;padding:30px;box-shadow:0 18px 55px #1b2b4a12}
+h1{margin:0 0 8px;font-size:27px}p{color:#5b6578;line-height:1.55}
+.step{padding:18px 0;border-top:1px solid #edf0f5}label{display:block;font-size:13px;font-weight:650;margin:12px 0 6px}
+input,select,button{width:100%;padding:13px;border:1px solid #d8deea;border-radius:10px;font:inherit}
+button{background:#172b55;color:white;border:0;font-weight:700;cursor:pointer;margin-top:16px}
+button:disabled{opacity:.55;cursor:wait}.hidden{display:none}#status{padding:12px;border-radius:10px;background:#f1f5fb;color:#23385e;white-space:pre-wrap}
+small{color:#69758a}.plans{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+</style></head><body><main>
+<h1>Bienvenue sur OmniKès</h1><p>Créez votre espace de gestion et commencez avec un essai Professionnel gratuit de 7 jours.</p>
+<div class="step" id="signup-step"><h2>1. Créer votre compte</h2>
+<form id="signup"><label>Nom de l'établissement</label><input name="organizationName" required minlength="2" maxlength="160" autocomplete="organization">
+<label>Adresse e-mail</label><input name="email" type="email" required maxlength="254" autocomplete="email">
+<button id="signup-btn">Recevoir mon code</button></form></div>
+<div class="step hidden" id="verify-step"><h2>2. Vérifier votre adresse</h2>
+<p>Entrez le code à six chiffres envoyé par e-mail.</p><form id="verify"><label>Code de vérification</label><input name="code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
+<button>Vérifier et ouvrir mon compte</button></form></div>
+<div class="step hidden" id="plan-step"><h2>3. Choisir un abonnement</h2>
+<p>Votre essai Professionnel est activé. Vous pouvez souscrire dès maintenant ou continuer pendant l'essai.</p>
+<form id="payment"><label>Abonnement</label><select name="planCode"><option value="OMNIKES_149">Essentiel</option><option value="OMNIKES_249" selected>Professionnel</option><option value="OMNIKES_299">Entreprise</option></select>
+<div class="plans"><div><label>Facturation</label><select name="billingInterval"><option value="ANNUAL">Annuelle</option><option value="MONTHLY">Mensuelle</option></select></div>
+<div><label>Paiement</label><select name="paymentMethod"><option value="moncash">MonCash</option><option value="natcash">NatCash</option><option value="card">Carte bancaire</option></select></div></div>
+<button>Continuer vers le paiement sécurisé</button></form>
+<small>Le montant est calculé côté serveur. OmniKès ne reçoit jamais les données de votre carte.</small></div>
+<div id="status" role="status" aria-live="polite">Vos données restent protégées. L'activation ne sera accordée qu'après confirmation du paiement par Tranzak.</div>
+</main><script nonce="${nonce}">
+let email="",sessionToken="";
+const statusBox=document.getElementById("status");
+const post=async(path,data,token)=>{const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(data)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.message||d.error||"Une erreur est survenue.");return d;};
+document.getElementById("signup").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);email=String(f.get("email")).trim().toLowerCase();const organizationName=String(f.get("organizationName")).trim();const b=document.getElementById("signup-btn");b.disabled=true;try{await post("/customer/signup",{email,organizationName});document.getElementById("signup-step").classList.add("hidden");document.getElementById("verify-step").classList.remove("hidden");statusBox.textContent="Si cette adresse peut être utilisée, un code de vérification vient d'être envoyé."; }catch(err){statusBox.textContent=err.message;}finally{b.disabled=false;}});
+document.getElementById("verify").addEventListener("submit",async e=>{e.preventDefault();const code=String(new FormData(e.target).get("code")).trim();try{const d=await post("/customer/verify",{email,code});sessionToken=d.sessionToken;document.getElementById("verify-step").classList.add("hidden");document.getElementById("plan-step").classList.remove("hidden");statusBox.textContent="Adresse vérifiée. Votre essai Professionnel de 7 jours est actif."+(d.activationCode?"\\nVotre code d’activation OmniKès : "+d.activationCode+"\\nSaisissez ce code dans Administration → Licence dans l’application Windows.":"\\nLe code d’essai est déjà utilisé ou indisponible.")+"\\nVous pouvez aussi choisir un abonnement payant ci-dessous."; }catch(err){statusBox.textContent=err.message;}});
+document.getElementById("payment").addEventListener("submit",async e=>{e.preventDefault();if(!sessionToken){statusBox.textContent="Votre session a expiré. Recommencez la vérification de votre adresse.";return;}const f=new FormData(e.target);const b=e.target.querySelector("button");b.disabled=true;try{const d=await post("/customer/payments",{planCode:f.get("planCode"),billingInterval:f.get("billingInterval"),paymentMethod:f.get("paymentMethod")},sessionToken);statusBox.textContent="Votre demande de paiement est prête. Redirection vers le paiement sécurisé…";location.assign(d.checkoutUrl);}catch(err){statusBox.textContent=err.message;}finally{b.disabled=false;}});
+</script></body></html>`;
 }
 
 async function operatorEmail(request: Request, env: Env): Promise<string | null> {
@@ -348,9 +470,10 @@ export default {
     // this Worker (the operator portal is hosted by the Worker itself).
     const isOperatorRoute = url.pathname === "/operator" || url.pathname.startsWith("/operator/");
     const isCheckoutRoute = url.pathname.startsWith("/checkout/");
+    const isCustomerRoute = url.pathname === "/customer" || url.pathname.startsWith("/customer/");
     const isPaymentWebhook = url.pathname === "/v1/payments/tranzak/webhook";
     const originAllowed = isPaymentWebhook || !origin || configuredOrigin === "*" ||
-      origin === configuredOrigin || ((isOperatorRoute || isCheckoutRoute) && origin === url.origin);
+      origin === configuredOrigin || ((isOperatorRoute || isCheckoutRoute || isCustomerRoute) && origin === url.origin);
     const allowedOrigin = origin
       ? (originAllowed ? origin : configuredOrigin === "*" ? "*" : configuredOrigin)
       : configuredOrigin;
@@ -367,6 +490,25 @@ export default {
         return json({ status: "ok", service: "omnikes-license-api" }, 200, allowedOrigin);
       }
 
+      if (request.method === "GET" && (url.pathname === "/customer" || url.pathname === "/customer/")) {
+        const nonce = crypto.randomUUID().replace(/-/g, "");
+        return new Response(renderCustomerPortal(nonce), {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": [
+              "default-src 'none'", "script-src 'nonce-" + nonce + "'",
+              "style-src 'unsafe-inline'", "connect-src 'self'",
+              "base-uri 'none'", "frame-ancestors 'none'",
+            ].join("; "),
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
+      }
+
       if (request.method === "GET" && url.pathname === "/v1/public-key") {
         try {
           const publicKeySpki = await getLicensePublicKeySpki(env);
@@ -374,6 +516,169 @@ export default {
         } catch {
           return json({ error: "LICENSE_PUBLIC_KEY_UNAVAILABLE" }, 503, allowedOrigin);
         }
+      }
+
+      if (request.method === "POST" && url.pathname === "/customer/signup") {
+        const ipLimited = await enforceRateLimit(env.CUSTOMER_AUTH_RATE_LIMITER, "customer-signup-ip:" + clientIp(request), allowedOrigin);
+        if (ipLimited) return ipLimited;
+        if (!env.CUSTOMER_AUTH_HMAC_SECRET || env.CUSTOMER_AUTH_HMAC_SECRET.length < 32 ||
+            !env.RESEND_API_KEY || !env.CUSTOMER_EMAIL_FROM) {
+          return json({ error: "CUSTOMER_SIGNUP_NOT_CONFIGURED" }, 503, allowedOrigin);
+        }
+        const body = await readObject(request);
+        const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+        const displayName = typeof body?.organizationName === "string" ? body.organizationName.trim() : "";
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+            displayName.length < 2 || displayName.length > 160) {
+          return json({ error: "INVALID_CUSTOMER_SIGNUP" }, 400, allowedOrigin);
+        }
+        const emailLimited = await enforceRateLimit(
+          env.CUSTOMER_AUTH_RATE_LIMITER, "customer-signup-email:" + await sha256(email), allowedOrigin,
+        );
+        if (emailLimited) return emailLimited;
+        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+        const challengeHash = await hmacSha256Hex(env.CUSTOMER_AUTH_HMAC_SECRET, email + "|" + code);
+        await supabaseRpc(env, "license_customer_start_verification", {
+          p_email: email,
+          p_display_name: displayName,
+          p_challenge_hash: challengeHash,
+          p_expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        });
+        await sendCustomerVerificationEmail(env, email, displayName, code);
+        return json({ accepted: true, message: "Si l'adresse peut être utilisée, un code de vérification a été envoyé." }, 202, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/customer/verify") {
+        const ipLimited = await enforceRateLimit(env.CUSTOMER_AUTH_RATE_LIMITER, "customer-verify-ip:" + clientIp(request), allowedOrigin);
+        if (ipLimited) return ipLimited;
+        if (!env.CUSTOMER_AUTH_HMAC_SECRET || env.CUSTOMER_AUTH_HMAC_SECRET.length < 32) {
+          return json({ error: "CUSTOMER_SIGNUP_NOT_CONFIGURED" }, 503, allowedOrigin);
+        }
+        const body = await readObject(request);
+        const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+        const code = typeof body?.code === "string" ? body.code.trim() : "";
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(code)) {
+          return json({ error: "INVALID_CUSTOMER_VERIFICATION" }, 400, allowedOrigin);
+        }
+        const emailLimited = await enforceRateLimit(
+          env.CUSTOMER_AUTH_RATE_LIMITER, "customer-verify-email:" + await sha256(email), allowedOrigin,
+        );
+        if (emailLimited) return emailLimited;
+        const challengeHash = await hmacSha256Hex(env.CUSTOMER_AUTH_HMAC_SECRET, email + "|" + code);
+        const sessionToken = b64url(crypto.getRandomValues(new Uint8Array(32)));
+        const sessionHash = await sha256(sessionToken);
+        const result = await supabaseRpc<JsonObject>(env, "license_customer_verify_email", {
+          p_email: email,
+          p_challenge_hash: challengeHash,
+          p_session_hash: sessionHash,
+          p_session_expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
+        });
+        if (result.error === "CUSTOMER_VERIFICATION_INVALID") {
+          return json({ error: "CUSTOMER_VERIFICATION_INVALID" }, 400, allowedOrigin);
+        }
+        const trialCode = await derivePaymentActivationCode(
+          env.CUSTOMER_AUTH_HMAC_SECRET,
+          "TRIAL|" + String(result.email) + "|" + String(result.organizationId),
+        );
+        const trialCodeState = await supabaseRpc<JsonObject>(env, "license_customer_issue_trial_activation_code", {
+          p_session_hash: sessionHash,
+          p_code_hash: await sha256(trialCode),
+        });
+        return json({
+          verified: true,
+          email: result.email,
+          organizationId: result.organizationId,
+          sessionToken,
+          sessionExpiresAt: result.sessionExpiresAt,
+          trial: { plan: "Professionnel", durationDays: 7 },
+          ...(trialCodeState.state === "READY" ? { activationCode: trialCode } : {}),
+          activationCodeState: trialCodeState.state,
+          activationCodeExpiresAt: trialCodeState.expiresAt,
+        }, 200, allowedOrigin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/customer/me") {
+        const bearer = readBearer(request);
+        if (!bearer) return json({ error: "CUSTOMER_SESSION_REQUIRED" }, 401, allowedOrigin);
+        const result = await supabaseRpc<JsonObject>(env, "license_customer_resolve_session", {
+          p_session_hash: await sha256(bearer),
+        });
+        return json({ customer: result }, 200, allowedOrigin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/customer/payments") {
+        if (!env.TRANZAK_API_KEY) return json({ error: "PAYMENT_PROVIDER_NOT_CONFIGURED" }, 503, allowedOrigin);
+        const bearer = readBearer(request);
+        if (!bearer) return json({ error: "CUSTOMER_SESSION_REQUIRED" }, 401, allowedOrigin);
+        const body = await readObject(request);
+        const planCode = typeof body?.planCode === "string" ? body.planCode : "";
+        const billingInterval = typeof body?.billingInterval === "string" ? body.billingInterval : "";
+        const paymentMethod = typeof body?.paymentMethod === "string" ? body.paymentMethod : "";
+        if (!["OMNIKES_149","OMNIKES_249","OMNIKES_299"].includes(planCode) ||
+            !["MONTHLY","ANNUAL"].includes(billingInterval) ||
+            !["moncash","natcash","card"].includes(paymentMethod)) {
+          return json({ error: "INVALID_CUSTOMER_PAYMENT_REQUEST" }, 400, allowedOrigin);
+        }
+        const reference = "OKS-" + crypto.randomUUID();
+        const intent = await supabaseRpc<{
+          amount: number; currency: string; reference: string; status: string;
+          customerName: string; customerEmail: string;
+        }>(env, "license_customer_create_payment_intent", {
+          p_session_hash: await sha256(bearer),
+          p_reference: reference,
+          p_plan_code: planCode,
+          p_billing_interval: billingInterval,
+          p_payment_method: paymentMethod,
+        });
+        let providerPayment: Awaited<ReturnType<typeof createTranzakPayment>>;
+        try {
+          providerPayment = await createTranzakPayment(env.TRANZAK_API_KEY, {
+            amount: Number(intent.amount),
+            currency: "USD",
+            paymentMethod: paymentMethod as "moncash" | "natcash" | "card",
+            customerName: intent.customerName,
+            customerEmail: intent.customerEmail,
+            reference,
+            description: "Abonnement OmniKes " + planCode + " " + billingInterval,
+          });
+        } catch (error) {
+          if (isTranzakCreationUncertain(error)) {
+            await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
+            return json({
+              reference, status: "CREATION_UNKNOWN",
+              error: "PAYMENT_RECONCILIATION_PENDING",
+              message: "La demande est en cours de vérification par le prestataire. Ne relancez pas le paiement.",
+            }, 202, allowedOrigin);
+          }
+          await supabaseRpc(env, "license_payment_mark_creation_failed", {
+            p_reference: reference,
+            p_reason: error instanceof Error ? error.message.slice(0, 80) : "provider_rejected",
+          });
+          return json({ error: "PAYMENT_PROVIDER_REJECTED" }, 502, allowedOrigin);
+        }
+        if ((paymentMethod === "card" && (!providerPayment.client_secret || !providerPayment.publishable_key)) ||
+            (paymentMethod !== "card" && !providerPayment.payment_url)) {
+          await supabaseRpc(env, "license_payment_mark_creation_unknown", { p_reference: reference });
+          return json({ error: "PAYMENT_PROVIDER_INVALID_RESPONSE" }, 502, allowedOrigin);
+        }
+        const mappedStatus = providerPayment.status === "processing" ? "PROCESSING" : "PENDING";
+        await supabaseRpc(env, "license_payment_attach_provider", {
+          p_reference: reference,
+          p_transaction_id: providerPayment.transaction_id,
+          p_status: mappedStatus,
+          p_charged_amount: Number(providerPayment.amount),
+          p_charged_currency: providerPayment.currency,
+          p_checkout_url: providerPayment.payment_url ?? null,
+          p_client_secret: providerPayment.client_secret ?? null,
+          p_publishable_key: providerPayment.publishable_key ?? null,
+          p_provider_metadata: tranzakProviderMetadata(providerPayment),
+        });
+        const checkoutBase = (env.PUBLIC_CHECKOUT_BASE_URL || url.origin).replace(/\/$/, "");
+        return json({
+          reference, status: mappedStatus, amount: providerPayment.amount,
+          currency: providerPayment.currency, paymentMethod,
+          checkoutUrl: checkoutBase + "/checkout/" + encodeURIComponent(reference),
+        }, 201, allowedOrigin);
       }
 
       if (request.method === "POST" && url.pathname === "/v1/payments/tranzak/webhook") {
@@ -422,6 +727,11 @@ export default {
             p_currency: verified.currency,
             p_provider_metadata: providerMetadata,
           });
+        if (event.event === "payment.success" && isObject(result) && result.status === "SUCCEEDED") {
+          // Code derivation is deterministic per high-entropy checkout reference.
+          // Repeated webhooks therefore reuse the same hashed, single-use code.
+          await ensurePaymentActivationCode(env, verified.reference);
+        }
         return json({ received: true, result }, 200, allowedOrigin);
       }
 
@@ -430,7 +740,14 @@ export default {
         const result = await supabaseRpc<JsonObject>(env, "license_payment_get_checkout", {
           p_reference: checkoutStatus[1],
         });
-        return json({ status: result.status }, 200, allowedOrigin);
+        const delivery = result.status === "SUCCEEDED"
+          ? await ensurePaymentActivationCode(env, checkoutStatus[1])
+          : { code: null, state: "NOT_SETTLED" as const };
+        return json({
+          status: result.status,
+          ...(delivery.code ? { activationCode: delivery.code } : {}),
+          activationCodeState: delivery.state,
+        }, 200, allowedOrigin);
       }
 
       const checkoutPage = url.pathname.match(/^\/checkout\/([A-Za-z0-9_-]{16,80})\/?$/);
@@ -499,7 +816,7 @@ export default {
           (isCard ? '<script nonce="' + nonce + '" src="https://api.tranzak.co/js/tranzak-card.js"></script>' : "") +
           "<script nonce=\"" + nonce + "\">" + cardScript +
           "async function refresh(){try{const r=await fetch(location.pathname+'/status',{cache:'no-store'});" +
-          "const d=await r.json();if(d.status==='SUCCEEDED'){document.getElementById('status').textContent='Paiement confirmé. Votre abonnement est activé.';const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}" +
+          "const d=await r.json();if(d.status==='SUCCEEDED'){if(d.activationCode){document.getElementById('status').textContent='Paiement confirmé. Votre code d’activation OmniKès : '+d.activationCode;const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}else if(d.activationCodeState==='REDEEMED'){document.getElementById('status').textContent='Votre code a déjà été utilisé pour activer OmniKès.';clearInterval(timer);}else if(d.activationCodeState==='EXPIRED'){document.getElementById('status').textContent='Votre code d’activation a expiré. Contactez le support OmniKès.';clearInterval(timer);}else if(d.activationCodeState==='NOT_CONFIGURED'){document.getElementById('status').textContent='Paiement confirmé. La délivrance du code doit être configurée. Contactez le support.';clearInterval(timer);}else{document.getElementById('status').textContent='Paiement confirmé. Préparation de votre code d’activation…';}}" +
           "else if(d.status==='FAILED'){document.getElementById('status').textContent='Paiement échoué. Contactez l’opérateur.';const b=document.getElementById('pay-btn');if(b)b.disabled=true;clearInterval(timer);}}catch(e){}}" +
           "const timer=setInterval(refresh,4000);refresh();</script></body></html>";
         return new Response(html, { status: 200, headers: {

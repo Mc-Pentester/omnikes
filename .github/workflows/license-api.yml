@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - feat/central-installation-license-control
+      - feat/customer-self-service-onboarding
   pull_request:
     branches:
       - main
@@ -93,6 +94,8 @@ jobs:
           psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261207000000_validate_tranzak_payment_amount.sql
           psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261208000000_record_tranzak_refunds.sql
           psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261214001000_operator_installation_reactivation.sql
+          psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261214002000_payment_activation_code_issuance.sql
+          psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/migrations/20261214003000_customer_self_service_identity.sql
       - name: Run activation and heartbeat regression tests
         env:
           PGPASSWORD: ci-license-password
@@ -100,3 +103,4 @@ jobs:
           psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/tests/activation_hardening.sql
           psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/tests/operator_api.sql
           psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/tests/payments.sql
+          psql -h localhost -U postgres -d omnikes_license_ci -v ON_ERROR_STOP=1 -f deploy/license-platform/supabase/tests/customer-self-service.sql

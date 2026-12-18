@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import worker, { parseLicenseRecord, signLicense } from "../src/index.ts";
+import worker, { derivePaymentActivationCode, parseLicenseRecord, signLicense } from "../src/index.ts";
 
 const allowRateLimit = { limit: async () => ({ success: true }) };
 const env = {
@@ -512,4 +512,21 @@ test("signed activation license includes the subscription installation limit", a
   const payload = JSON.parse(Buffer.from(signedToken.split(".")[0], "base64url").toString("utf8"));
   assert.equal(payload.maxInstallations, 3);
   assert.equal(payload.subscriptionExpiresAt, expiresAt);
+});
+
+
+test("payment activation codes are deterministic, secret-bound, and accepted by activation format", async () => {
+  const reference = "OKS-payment-reference-0123456789abcdef";
+  const secret = "test-activation-code-secret-32chars-minimum";
+  const first = await derivePaymentActivationCode(secret, reference);
+  const retry = await derivePaymentActivationCode(secret, reference);
+  const otherSecret = await derivePaymentActivationCode(secret + "-different", reference);
+
+  assert.equal(first, retry);
+  assert.notEqual(first, otherSecret);
+  assert.match(first, /^[A-Z0-9-]{20,80}$/);
+  await assert.rejects(
+    () => derivePaymentActivationCode("too-short", reference),
+    /PAYMENT_ACTIVATION_CODE_CONFIGURATION_INVALID/,
+  );
 });
