@@ -449,6 +449,20 @@ export async function activateCentralLicense(organizationId: string, activationC
   return summarizeLicense(claims);
 }
 
+export async function importPerpetualCentralLicense(organizationId: string, token: string) {
+  if (typeof token !== 'string' || token.length < 100 || token.length > 8192) {
+    throw new CentralLicenseError('LICENSE_TOKEN_MALFORMED', 400);
+  }
+  const identity = getInstallationIdentity();
+  const claims = await verifyLicenseToken(token, null, identity.installationId);
+  if (claims.licenseTerm !== 'PERPETUAL' || claims.status !== 'PERPETUAL' ||
+      claims.plan !== 'OMNIKES_299' || claims.subscriptionExpiresAt !== null) {
+    throw new CentralLicenseError('LICENSE_PERPETUAL_REQUIRED', 403);
+  }
+  await persistVerifiedLicense(organizationId, token, claims);
+  return summarizeLicense(claims);
+}
+
 export async function syncCentralLicense(organizationId: string, force = false) {
   const configuration = getCentralConfiguration();
   if (!configuration) return { configured: false, synced: false };
