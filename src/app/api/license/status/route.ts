@@ -45,6 +45,8 @@ export async function GET(request: NextRequest) {
     if (entitlement.subscriptionStatus === 'LEGACY' ||
         (entitlement.subscriptionStatus === 'FREE' && (!expiresAt || expiryValid))) {
       mode = 'FULL';
+    } else if (entitlement.subscriptionStatus === 'PERPETUAL') {
+      mode = entitlement.subscriptionPlan === 'OMNIKES_299' && !expiresAt ? 'FULL' : 'RESTRICTED';
     } else if (['ACTIVE', 'TRIAL'].includes(entitlement.subscriptionStatus)) {
       mode = expiryValid ? (knownPlan ? 'FULL' : 'RESTRICTED') : 'READ_EXPORT';
     }
@@ -57,6 +59,7 @@ export async function GET(request: NextRequest) {
       offlineUntil: organization.centralLicenseOfflineUntil,
       lastSyncAt: organization.centralLicenseLastSyncAt,
       activated: Boolean(organization.centralLicenseToken),
+      permanent: entitlement.subscriptionStatus === 'PERPETUAL' && mode === 'FULL',
     });
   } catch (error) {
     if (error instanceof Error && error.message === 'Authentication required') {
