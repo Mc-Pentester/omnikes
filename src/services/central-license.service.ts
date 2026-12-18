@@ -33,6 +33,7 @@ interface LicenseClaims {
   offlineUntil: number;
   subscriptionExpiresAt: string | null;
   maxInstallations: number;
+  licenseTerm?: 'SUBSCRIPTION' | 'PERPETUAL';
 }
 
 interface InstallationIdentity {
@@ -308,6 +309,18 @@ async function verifyLicenseToken(
       !Number.isInteger(claims.offlineUntil)) {
     throw new CentralLicenseError('LICENSE_CLAIMS_TIMESTAMP_INVALID', 403);
   }
+  if (claims.licenseTerm !== undefined && !['SUBSCRIPTION', 'PERPETUAL'].includes(claims.licenseTerm)) {
+    throw new CentralLicenseError('LICENSE_CLAIMS_TERM_INVALID', 403);
+  }
+  const perpetual = claims.licenseTerm === 'PERPETUAL';
+  if (perpetual && (claims.status !== 'PERPETUAL' || claims.plan !== 'OMNIKES_299' ||
+      claims.subscriptionExpiresAt !== null || claims.mode !== 'FULL' ||
+      claims.exp !== 253402300799 || claims.offlineUntil !== 253402300799)) {
+    throw new CentralLicenseError('LICENSE_PERPETUAL_CLAIMS_INVALID', 403);
+  }
+  if (!perpetual && claims.status === 'PERPETUAL') {
+    throw new CentralLicenseError('LICENSE_PERPETUAL_TERM_REQUIRED', 403);
+  }
   if (claims.iat > now + 300) {
     throw new CentralLicenseError('LICENSE_CLAIMS_ISSUED_IN_FUTURE', 403);
   }
@@ -317,7 +330,7 @@ async function verifyLicenseToken(
   if (claims.offlineUntil <= claims.iat || claims.offlineUntil > claims.exp) {
     throw new CentralLicenseError('LICENSE_CLAIMS_OFFLINE_WINDOW_INVALID', 403);
   }
-  if (claims.mode !== 'READ_EXPORT' && claims.offlineUntil > now + 8 * 86400) {
+  if (!perpetual && claims.mode !== 'READ_EXPORT' && claims.offlineUntil > now + 8 * 86400) {
     throw new CentralLicenseError('LICENSE_CLAIMS_OFFLINE_WINDOW_TOO_LONG', 403);
   }
   if (!Array.isArray(claims.capabilities) ||
@@ -337,7 +350,7 @@ async function verifyLicenseToken(
     throw new CentralLicenseError('LICENSE_ENTITLEMENTS_MISMATCH', 403);
   }
 
-  if (claims.mode === 'READ_EXPORT' && claims.offlineUntil < now + 365 * 86400) {
+  if (!perpetual && claims.mode === 'READ_EXPORT' && claims.offlineUntil < now + 365 * 86400) {
     throw new CentralLicenseError('READ_EXPORT_LICENSE_TOO_SHORT', 403);
   }
 
@@ -457,6 +470,20 @@ export async function syncCentralLicense(organizationId: string, force = false) 
   if (organization.centralLicenseInstallationId !== identity.installationId) {
     throw new CentralLicenseError('INSTALLATION_ID_MISMATCH', 403);
   }
+  if (organization.centralLicenseOrganizationId && organization.centralLicenseToken) {
+    try {
+      const cachedClaims = await verifyLicenseToken(
+        organization.centralLicenseToken,
+        organization.centralLicenseOrganizationId,
+        identity.installationId,
+      );
+      if (cachedClaims.licenseTerm === 'PERPETUAL' && cachedClaims.status === 'PERPETUAL') {
+        return { configured: true, synced: false, reason: 'PERPETUAL_LICENSE_LOCAL_ONLY', license: summarizeLicense(cachedClaims) };
+      }
+    } catch {
+      // Invalid cached tokens are never treated as permanent; continue with normal refresh.
+    }
+  }
   if (!force && organization.centralLicenseOrganizationId &&
       organization.centralLicenseToken && organization.centralLicenseLastSyncAt &&
       Date.now() - organization.centralLicenseLastSyncAt.getTime() < HEARTBEAT_INTERVAL_MS) {
@@ -544,7 +571,8 @@ export async function getEffectiveSubscriptionSnapshot(
       true,
     );
     const now = Math.floor(nowMs / 1000);
-    const status = claims.mode === 'FULL' &&
+    const permanent = claims.licenseTerm === 'PERPETUAL' && claims.status === 'PERPETUAL';
+    const status = !permanent && claims.mode === 'FULL' &&
       (now > claims.offlineUntil || now > claims.exp)
       ? 'EXPIRED'
       : claims.status;
@@ -572,6 +600,7 @@ function summarizeLicense(claims: LicenseClaims) {
     mode: claims.mode,
     expiresAt: claims.subscriptionExpiresAt,
     offlineUntil: new Date(claims.offlineUntil * 1000).toISOString(),
+    permanent: claims.licenseTerm === 'PERPETUAL',
     capabilities: claims.capabilities,
   };
 }
