@@ -152,6 +152,11 @@ export async function signLicense(env: Env, record: LicenseRecord) {
   });
   const readExportOnly = capabilities.length === READ_EXPORT_CAPABILITIES.length &&
     READ_EXPORT_CAPABILITIES.every((capability) => capabilities.includes(capability));
+  const perpetual = record.subscriptionStatus === 'PERPETUAL' && record.planCode === 'OMNIKES_299' &&
+    record.subscriptionExpiresAt === null;
+  if (record.subscriptionStatus === 'PERPETUAL' && !perpetual) {
+    throw new Error('LICENSE_PERPETUAL_RECORD_INVALID');
+  }
   const nonExpiringLicense = record.subscriptionStatus === "LEGACY" ||
     (record.subscriptionStatus === "FREE" && !record.subscriptionExpiresAt);
   const subscriptionEnd = nonExpiringLicense
@@ -159,10 +164,10 @@ export async function signLicense(env: Env, record: LicenseRecord) {
     : record.subscriptionExpiresAt
       ? Math.floor(new Date(record.subscriptionExpiresAt).getTime() / 1000)
       : now + 30 * 86400;
-  const expiresAt = readExportOnly
+  const expiresAt = perpetual ? 253402300799 : readExportOnly
     ? now + 10 * 365 * 86400
     : Math.min(subscriptionEnd, now + 30 * 86400);
-  const offlineUntil = readExportOnly ? expiresAt : Math.min(expiresAt, now + 7 * 86400);
+  const offlineUntil = perpetual ? 253402300799 : readExportOnly ? expiresAt : Math.min(expiresAt, now + 7 * 86400);
   const claims = {
     iss: "https://licenses.omnikes.com",
     aud: "omnikes-desktop",
@@ -172,6 +177,7 @@ export async function signLicense(env: Env, record: LicenseRecord) {
     subscriptionId: record.subscriptionId,
     plan: record.planCode,
     status: record.subscriptionStatus,
+    licenseTerm: perpetual ? 'PERPETUAL' : 'SUBSCRIPTION',
     mode: readExportOnly ? "READ_EXPORT" : capabilities.length === 0 ? "RESTRICTED" : "FULL",
     capabilities,
     offlineCapabilities: [...READ_EXPORT_CAPABILITIES],
@@ -252,7 +258,9 @@ export function parseLicenseRecord(value: unknown): LicenseRecord {
       typeof value.maxInstallations !== "number" ||
       !Number.isSafeInteger(value.maxInstallations) ||
       value.maxInstallations < 1 ||
-      value.maxInstallations > 10000) {
+      value.maxInstallations > 10000 ||
+      (value.subscriptionStatus === 'PERPETUAL' &&
+        (value.planCode !== 'OMNIKES_299' || value.subscriptionExpiresAt !== null))) {
     throw new Error("LICENSE_RPC_RESPONSE_INVALID");
   }
 
@@ -783,6 +791,24 @@ export default {
             "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
           },
         });
+      }
+
+      const perpetualIssue = url.pathname.match(/^\\/operator\\/installations\\/([0-9a-f-]{36})\\/perpetual-license$/i);
+      if (request.method === "POST" && perpetualIssue) {
+        if (!parseUuid(perpetualIssue[1])) {
+          return json({ error: "INVALID_INSTALLATION_ID" }, 400, allowedOrigin);
+        }
+        const rpcResult = await supabaseRpc<unknown>(env, "license_operator_issue_perpetual_license", {
+          p_actor_email: actor,
+          p_installation_id: perpetualIssue[1],
+        });
+        const record = parseLicenseRecord(rpcResult);
+        if (record.subscriptionStatus !== "PERPETUAL" || record.planCode !== "OMNIKES_299" ||
+            record.subscriptionExpiresAt !== null) {
+          return json({ error: "LICENSE_PERPETUAL_RECORD_INVALID" }, 502, allowedOrigin);
+        }
+        const signed = await signLicense(env, record);
+        return json({ license: signed.token, claims: signed.claims }, 201, allowedOrigin);
       }
 
       if (request.method === "GET" && url.pathname === "/operator/dashboard") {
