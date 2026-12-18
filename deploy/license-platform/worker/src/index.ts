@@ -793,7 +793,7 @@ export default {
         });
       }
 
-      const perpetualIssue = url.pathname.match(/^\\/operator\\/installations\\/([0-9a-f-]{36})\\/perpetual-license$/i);
+      const perpetualIssue = url.pathname.match(/^\/operator\/installations\/([0-9a-f-]{36})\/perpetual-license$/i);
       if (request.method === "POST" && perpetualIssue) {
         if (!parseUuid(perpetualIssue[1])) {
           return json({ error: "INVALID_INSTALLATION_ID" }, 400, allowedOrigin);
