@@ -164,10 +164,14 @@ export async function signLicense(env: Env, record: LicenseRecord) {
     : record.subscriptionExpiresAt
       ? Math.floor(new Date(record.subscriptionExpiresAt).getTime() / 1000)
       : now + 30 * 86400;
-  const expiresAt = perpetual ? 253402300799 : readExportOnly
+  // A platform-granted FREE record without a subscription expiry is non-expiring.
+  // Do not apply the paid-subscription offline window: OmniKes remains local-first
+  // even when the optional cloud service is unavailable.
+  const nonExpiringFree = record.subscriptionStatus === "FREE" && !record.subscriptionExpiresAt;
+  const expiresAt = perpetual || nonExpiringFree ? 253402300799 : readExportOnly
     ? now + 10 * 365 * 86400
     : Math.min(subscriptionEnd, now + 30 * 86400);
-  const offlineUntil = perpetual ? 253402300799 : readExportOnly ? expiresAt : Math.min(expiresAt, now + 7 * 86400);
+  const offlineUntil = perpetual || nonExpiringFree ? 253402300799 : readExportOnly ? expiresAt : Math.min(expiresAt, now + 7 * 86400);
   const claims = {
     iss: "https://licenses.omnikes.com",
     aud: "omnikes-desktop",
