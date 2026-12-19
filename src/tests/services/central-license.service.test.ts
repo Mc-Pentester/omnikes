@@ -152,6 +152,37 @@ describe('central signed license cache', () => {
     });
   });
 
+  it('does not call the licensing service for a non-expiring FREE grant', async () => {
+    const freeCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
+      evaluateSubscriptionEntitlement({
+        subscriptionStatus: 'FREE',
+        subscriptionPlan: null,
+        subscriptionExpiresAt: null,
+      }, capability, 'WRITE', new Date(now * 1000)).allowed,
+    );
+    const token = await createToken({
+      status: 'FREE', plan: 'FREE', subscriptionExpiresAt: null,
+      capabilities: freeCapabilities, exp: 253402300799, offlineUntil: 253402300799,
+    });
+    const organizationModel = (await import('@omnikes/lib/prisma')).prisma.organization;
+    vi.mocked(organizationModel.findUnique).mockResolvedValue({
+      centralLicenseOrganizationId: centralOrganizationId,
+      centralLicenseInstallationId: installationId,
+      centralLicenseLastSyncAt: new Date(0),
+      centralLicenseToken: token,
+    } as never);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(syncCentralLicense(organizationId, true)).resolves.toMatchObject({
+        configured: true, synced: false, reason: 'FREE_LICENSE_LOCAL_ONLY',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('does not call the licensing service again for a valid perpetual license', async () => {
     const perpetualCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
       evaluateSubscriptionEntitlement({
