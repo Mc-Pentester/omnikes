@@ -162,7 +162,7 @@ describe('central signed license cache', () => {
     );
     const token = await createToken({
       status: 'FREE', plan: 'FREE', subscriptionExpiresAt: null,
-      capabilities: freeCapabilities, exp: 253402300799, offlineUntil: 253402300799,
+      capabilities: freeCapabilities, iat: now - 3600, exp: now - 1, offlineUntil: now - 1,
     });
     const organizationModel = (await import('@omnikes/lib/prisma')).prisma.organization;
     vi.mocked(organizationModel.findUnique).mockResolvedValue({
