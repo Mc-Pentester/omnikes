@@ -66,6 +66,7 @@ jobs:
           name: OmniKes-Windows-Launcher-Lifecycle-Diagnostics
           path: |
             ${{ runner.temp }}\omnikes-installer-lifecycle.log
+            ${{ runner.temp }}\omnikes-setup.log
             ${{ runner.temp }}\omnikes-uninstall-*.log
             ${{ runner.temp }}\omnikes-uninstall-diagnostics\**
           if-no-files-found: warn
