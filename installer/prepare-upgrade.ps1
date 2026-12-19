@@ -64,7 +64,11 @@ function Stop-AllProcessesFromRuntime {
 
 function Repair-RuntimeFilePermissions {
   if (-not (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
-    throw "OmniKes runtime directory is missing: $runtimeRoot"
+    # Inno Setup invokes PrepareToInstall for fresh installs as well as upgrades.
+    # There are no existing runtime files to repair on a fresh installation;
+    # the packaged runtime will inherit the ACLs applied by Setup.
+    Write-Log "No existing runtime directory found; skipping pre-upgrade ACL repair for fresh installation: $runtimeRoot"
+    return
   }
 
   $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
