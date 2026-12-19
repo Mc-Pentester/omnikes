@@ -49,6 +49,13 @@ test("a perpetual platform-granted FREE license receives all registered capabili
   );
 });
 
+test("FREE status paired with a paid plan fails closed", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("OMNIKES_299", "FREE", null), now),
+    [...READ_EXPORT_CAPABILITIES],
+  );
+});
+
 test("a time-limited FREE license downgrades to read/export after expiry", () => {
   assert.deepEqual(
     resolveLicenseCapabilities(snapshot("FREE", "FREE", past), now),
@@ -100,6 +107,21 @@ test("PERPETUAL fails closed unless it is paired with Enterprise", () => {
   );
 });
 
+
+test("signing rejects a FREE status paired with a paid plan", async () => {
+  await assert.rejects(
+    () => signLicense({}, {
+      installationId: "install-test-0000000000000001",
+      organizationId: "f972bf9d-2a07-4e2e-8e0d-c27f234b5f08",
+      subscriptionId: null,
+      planCode: "OMNIKES_299",
+      subscriptionStatus: "FREE",
+      subscriptionExpiresAt: null,
+      maxInstallations: 3,
+    }),
+    /LICENSE_FREE_RECORD_INVALID/,
+  );
+});
 
 test("a non-expiring FREE license token has no subscription or offline expiry", async () => {
   const pair = await webcrypto.subtle.generateKey(
