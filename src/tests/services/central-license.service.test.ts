@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -16,6 +16,7 @@ vi.mock('@omnikes/lib/prisma', () => ({
 }));
 import {
   activateCentralLicense,
+  importPerpetualCentralLicense,
   CentralLicenseError,
   getEffectiveSubscriptionSnapshot,
   syncCentralLicense,
@@ -339,6 +340,62 @@ describe('legacy central license mapping recovery', () => {
     }
   });
 
+});
+
+describe('perpetual license import persistence', () => {
+  it('imports a valid perpetual token without depending on a stale clock checkpoint file', async () => {
+    const perpetualCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
+      evaluateSubscriptionEntitlement({
+        subscriptionStatus: 'PERPETUAL',
+        subscriptionPlan: 'OMNIKES_299',
+        subscriptionExpiresAt: null,
+      }, capability, 'WRITE', new Date(now * 1000)).allowed,
+    );
+    const token = await createToken({
+      licenseTerm: 'PERPETUAL',
+      status: 'PERPETUAL',
+      plan: 'OMNIKES_299',
+      subscriptionExpiresAt: null,
+      capabilities: perpetualCapabilities,
+      exp: 253402300799,
+      offlineUntil: 253402300799,
+    });
+
+    // A malformed checkpoint must not block a grant with no time-based expiry.
+    const checkpointPath = path.join(licenseStateDirectory, 'clock-checkpoint.json');
+    writeFileSync(checkpointPath, '{invalid');
+    const prismaMock = (await import('@omnikes/lib/prisma')).prisma;
+    vi.mocked(prismaMock.$queryRaw).mockClear();
+    vi.mocked(prismaMock.$executeRaw).mockClear();
+    vi.mocked(prismaMock.organization.update).mockClear();
+
+    try {
+      await expect(importPerpetualCentralLicense(organizationId, token))
+        .resolves.toMatchObject({ status: 'PERPETUAL', plan: 'OMNIKES_299' });
+
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+      expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(prismaMock.organization.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: organizationId },
+        data: expect.objectContaining({
+          centralLicenseToken: token,
+          centralLicenseOrganizationId: centralOrganizationId,
+          centralLicenseInstallationId: installationId,
+          subscriptionStatus: 'PERPETUAL',
+          subscriptionPlan: 'OMNIKES_299',
+          subscriptionExpiresAt: null,
+        }),
+      }));
+    } finally {
+      rmSync(checkpointPath, { force: true });
+    }
+  });
+
+  it('still rejects a non-perpetual token through the perpetual import path', async () => {
+    const token = await createToken();
+    await expect(importPerpetualCentralLicense(organizationId, token))
+      .rejects.toMatchObject({ code: 'LICENSE_PERPETUAL_REQUIRED' });
+  });
 });
 
 describe('central license activation claim diagnostics', () => {

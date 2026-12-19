@@ -366,11 +366,20 @@ async function persistVerifiedLicense(
 ) {
   const identity = getInstallationIdentity();
   const serverIssuedAt = new Date(claims.iat * 1000);
-  const clockHighWater = await advanceClockCheckpoint(
-    identity,
-    Math.max(Date.now(), serverIssuedAt.getTime()),
-    organizationId,
-  );
+  const nonExpiringGrant = claims.licenseTerm === 'PERPETUAL' ||
+    (claims.status === 'FREE' && claims.plan === 'FREE' &&
+      claims.subscriptionExpiresAt === null);
+  // Perpetual and non-expiring FREE grants have no time-based entitlement
+  // deadline. Persist their signed issue time monotonically in the database,
+  // but do not make import depend on the local anti-rollback checkpoint file.
+  // Time-limited licenses still require the authenticated high-water checkpoint.
+  const clockHighWater = nonExpiringGrant
+    ? serverIssuedAt.getTime()
+    : await advanceClockCheckpoint(
+      identity,
+      Math.max(Date.now(), serverIssuedAt.getTime()),
+      organizationId,
+    );
   await prisma.$executeRaw`
     UPDATE public.organizations
        SET "centralLicenseLastSyncAt" = GREATEST(
@@ -379,6 +388,7 @@ async function persistVerifiedLicense(
            ),
            "centralLicenseLastObservedAt" = GREATEST(
              COALESCE("centralLicenseLastObservedAt", ${new Date(0)}),
+             COALESCE("centralLicenseLastSyncAt", ${new Date(0)}),
              ${new Date(clockHighWater)}
            )
      WHERE "id" = ${organizationId}
