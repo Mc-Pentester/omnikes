@@ -492,13 +492,13 @@ export async function syncCentralLicense(organizationId: string, force = false) 
         organization.centralLicenseToken,
         organization.centralLicenseOrganizationId,
         identity.installationId,
+        true,
       );
       if (cachedClaims.licenseTerm === 'PERPETUAL' && cachedClaims.status === 'PERPETUAL') {
         return { configured: true, synced: false, reason: 'PERPETUAL_LICENSE_LOCAL_ONLY', license: summarizeLicense(cachedClaims) };
       }
       if (cachedClaims.status === 'FREE' && cachedClaims.plan === 'FREE' &&
-          cachedClaims.subscriptionExpiresAt === null &&
-          cachedClaims.exp === 253402300799 && cachedClaims.offlineUntil === 253402300799) {
+          cachedClaims.subscriptionExpiresAt === null) {
         return { configured: true, synced: false, reason: 'FREE_LICENSE_LOCAL_ONLY', license: summarizeLicense(cachedClaims) };
       }
     } catch {
