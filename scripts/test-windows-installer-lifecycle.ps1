@@ -26,7 +26,8 @@ function Assert([object]$Condition, [string]$Message) {
 
 function Install-OmniKes {
   Write-Host "Installing/upgrading OmniKes into $installDir"
-  $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ACCEPTLICENSE=yes', "/DIR=$installDir")
+  $setupLog = Join-Path $env:RUNNER_TEMP 'omnikes-setup.log'
+  $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ACCEPTLICENSE=yes', "/DIR=$installDir", "/LOG=$setupLog")
   $process = Start-Process -FilePath $SetupExe -ArgumentList $arguments -Wait -PassThru
   Assert ($process.ExitCode -eq 0) "OmniKes installer failed with exit code $($process.ExitCode)."
   Assert (Test-Path (Join-Path $installDir 'installer\omnikes.exe')) 'omnikes.exe was not installed.'
@@ -62,6 +63,27 @@ function Install-OmniKes {
   $appPort = (Get-Content -LiteralPath $appPortFile -Raw).Trim()
   Assert ($appPort -match '^\d{4,5}$' -and [int]$appPort -ge 3001 -and [int]$appPort -le 3099) "Persisted application port is invalid: $appPort"
   $script:baseUrl = "http://127.0.0.1:$appPort"
+}
+
+function Assert-RuntimeServiceReadExecute {
+  $serviceSid = (New-Object System.Security.Principal.NTAccount('NT SERVICE', 'OmniKesApplication')).Translate(
+    [System.Security.Principal.SecurityIdentifier]
+  ).Value
+  $runtimeExecutables = @(
+    (Join-Path $installDir 'runtime\node\node.exe'),
+    (Join-Path $installDir 'runtime\postgresql\bin\postgres.exe')
+  )
+  foreach ($executable in $runtimeExecutables) {
+    Assert (Test-Path -LiteralPath $executable -PathType Leaf) "Runtime executable is missing during ACL validation: $executable"
+    $acl = Get-Acl -LiteralPath $executable
+    $serviceReadExecute = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object {
+      $_.IdentityReference.Value -eq $serviceSid -and
+      $_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and
+      (($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadAndExecute) -eq [System.Security.AccessControl.FileSystemRights]::ReadAndExecute)
+    })
+    Assert ($serviceReadExecute.Count -gt 0) "NT SERVICE\OmniKesApplication does not have effective inherited or explicit ReadAndExecute access to $executable"
+    Write-Host "RUNTIME SERVICE ACL VERIFIED: $executable ($serviceSid)"
+  }
 }
 
 function Stop-OmniKesServer {
@@ -147,6 +169,7 @@ try {
   Assert ($rejectedProcess.ExitCode -ne 0) 'Silent installation without explicit license acceptance was not rejected.'
   Assert (-not (Test-Path $installDir)) 'Silent installation without acceptance created the installation directory.'
   Install-OmniKes
+  Assert-RuntimeServiceReadExecute
   # Validate the installer-applied DACL before testing service recovery.
   $initialDescriptor = (& (Join-Path $env:WINDIR 'System32\sc.exe') sdshow OmniKesApplication 2>&1 | Out-String).Trim()
   Assert ($LASTEXITCODE -eq 0) "Could not read initial OmniKesApplication DACL: $initialDescriptor"
@@ -487,6 +510,7 @@ try {
   Set-Content -LiteralPath $legacyBackupFile -Value 'legacy-backup-must-survive-service-migration' -Encoding UTF8
   Stop-OmniKesServer
   Install-OmniKes
+  Assert-RuntimeServiceReadExecute
   $backupDir = Join-Path $programDataRoot 'backups'
   $migratedLegacyBackup = Join-Path $backupDir 'legacy-backup-preservation-probe.txt'
   Assert (Test-Path -LiteralPath $migratedLegacyBackup) 'Service migration did not copy the pre-existing local backup into ProgramData.'
