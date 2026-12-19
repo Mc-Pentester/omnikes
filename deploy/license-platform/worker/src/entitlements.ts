@@ -53,7 +53,7 @@ export function resolveLicenseCapabilities(
 ): LicenseCapability[] {
   const status = subscription.subscriptionStatus;
   const legacy = status === "LEGACY";
-  const free = status === "FREE";
+  const free = status === "FREE" && subscription.planCode === "FREE";
   const perpetual = status === "PERPETUAL";
   const active = legacy || free || perpetual || status === "TRIAL" || status === "ACTIVE";
   const expiry = subscription.subscriptionExpiresAt
