@@ -330,7 +330,9 @@ async function verifyLicenseToken(
   if (claims.offlineUntil <= claims.iat || claims.offlineUntil > claims.exp) {
     throw new CentralLicenseError('LICENSE_CLAIMS_OFFLINE_WINDOW_INVALID', 403);
   }
-  if (!perpetual && claims.mode !== 'READ_EXPORT' && claims.offlineUntil > now + 8 * 86400) {
+  const nonExpiringFree = claims.status === 'FREE' && claims.plan === 'FREE' &&
+    claims.subscriptionExpiresAt === null;
+  if (!perpetual && !nonExpiringFree && claims.mode !== 'READ_EXPORT' && claims.offlineUntil > now + 8 * 86400) {
     throw new CentralLicenseError('LICENSE_CLAIMS_OFFLINE_WINDOW_TOO_LONG', 403);
   }
   if (!Array.isArray(claims.capabilities) ||
@@ -490,9 +492,14 @@ export async function syncCentralLicense(organizationId: string, force = false) 
         organization.centralLicenseToken,
         organization.centralLicenseOrganizationId,
         identity.installationId,
+        true,
       );
       if (cachedClaims.licenseTerm === 'PERPETUAL' && cachedClaims.status === 'PERPETUAL') {
         return { configured: true, synced: false, reason: 'PERPETUAL_LICENSE_LOCAL_ONLY', license: summarizeLicense(cachedClaims) };
+      }
+      if (cachedClaims.status === 'FREE' && cachedClaims.plan === 'FREE' &&
+          cachedClaims.subscriptionExpiresAt === null) {
+        return { configured: true, synced: false, reason: 'FREE_LICENSE_LOCAL_ONLY', license: summarizeLicense(cachedClaims) };
       }
     } catch {
       // Invalid cached tokens are never treated as permanent; continue with normal refresh.
@@ -548,7 +555,7 @@ export async function getEffectiveSubscriptionSnapshot(
       return {
         subscriptionStatus: 'EXPIRED',
         subscriptionPlan: null,
-        subscriptionExpiresAt: new Date(0),
+        subscriptionExpiresAt: null,
       };
     }
     return {
@@ -569,15 +576,6 @@ export async function getEffectiveSubscriptionSnapshot(
     if (!organization.centralLicenseOrganizationId) {
       throw new CentralLicenseError('LICENSE_CENTRAL_ORGANIZATION_MAPPING_MISSING', 403);
     }
-    const checkpointMs = await advanceClockCheckpoint(identity, nowMs, organization.id);
-    if (isClockRollbackDetected(nowMs, checkpointMs)) {
-      return {
-        subscriptionStatus: 'EXPIRED',
-        subscriptionPlan: null,
-        subscriptionExpiresAt: new Date(0),
-      };
-    }
-
     const claims = await verifyLicenseToken(
       organization.centralLicenseToken,
       organization.centralLicenseOrganizationId,
@@ -586,7 +584,23 @@ export async function getEffectiveSubscriptionSnapshot(
     );
     const now = Math.floor(nowMs / 1000);
     const permanent = claims.licenseTerm === 'PERPETUAL' && claims.status === 'PERPETUAL';
-    const status = !permanent && claims.mode === 'FULL' &&
+    const nonExpiringFree = claims.status === 'FREE' && claims.plan === 'FREE' &&
+      claims.subscriptionExpiresAt === null;
+
+    // Non-expiring grants have no time-based entitlement to protect. In particular,
+    // a FREE installation must not be blocked by an absent optional clock-state file.
+    if (!permanent && !nonExpiringFree) {
+      const checkpointMs = await advanceClockCheckpoint(identity, nowMs, organization.id);
+      if (isClockRollbackDetected(nowMs, checkpointMs)) {
+        return {
+          subscriptionStatus: 'EXPIRED',
+          subscriptionPlan: null,
+          subscriptionExpiresAt: null,
+        };
+      }
+    }
+
+    const status = !permanent && !nonExpiringFree && claims.mode === 'FULL' &&
       (now > claims.offlineUntil || now > claims.exp)
       ? 'EXPIRED'
       : claims.status;
@@ -597,12 +611,16 @@ export async function getEffectiveSubscriptionSnapshot(
         ? new Date(claims.subscriptionExpiresAt)
         : null,
     };
-  } catch {
-    // Invalid or unverifiable cached licenses fail closed to historical read/export.
+  } catch (error) {
+    // Keep fail-closed access, but never present the Unix epoch as a fictitious expiry.
+    const diagnostic = error instanceof CentralLicenseError
+      ? error.code
+      : error instanceof Error ? error.message : 'UNKNOWN_LICENSE_VALIDATION_ERROR';
+    console.warn('Central license cache rejected; access downgraded to read/export:', diagnostic);
     return {
       subscriptionStatus: 'EXPIRED',
       subscriptionPlan: null,
-      subscriptionExpiresAt: new Date(0),
+      subscriptionExpiresAt: null,
     };
   }
 }

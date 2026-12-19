@@ -128,6 +128,83 @@ describe('central signed license cache', () => {
     });
   });
 
+  it('accepts a non-expiring FREE token without imposing a seven-day offline deadline', async () => {
+    const freeCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
+      evaluateSubscriptionEntitlement({
+        subscriptionStatus: 'FREE',
+        subscriptionPlan: null,
+        subscriptionExpiresAt: null,
+      }, capability, 'WRITE', new Date(now * 1000)).allowed,
+    );
+    const token = await createToken({
+      status: 'FREE',
+      plan: 'FREE',
+      subscriptionExpiresAt: null,
+      capabilities: freeCapabilities,
+      exp: 253402300799,
+      offlineUntil: 253402300799,
+    });
+    const snapshot = await getEffectiveSubscriptionSnapshot(organization(token, installationId));
+    expect(snapshot).toEqual({
+      subscriptionStatus: 'FREE',
+      subscriptionPlan: null,
+      subscriptionExpiresAt: null,
+    });
+  });
+
+  it('does not require a clock-state directory for a valid non-expiring FREE token', async () => {
+    const freeCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
+      evaluateSubscriptionEntitlement({
+        subscriptionStatus: 'FREE', subscriptionPlan: null, subscriptionExpiresAt: null,
+      }, capability, 'WRITE', new Date(now * 1000)).allowed,
+    );
+    const token = await createToken({
+      status: 'FREE', plan: 'FREE', subscriptionExpiresAt: null,
+      capabilities: freeCapabilities, iat: now - 3600, exp: now - 1, offlineUntil: now - 1,
+    });
+    const previousDirectory = process.env.OMNIKES_LICENSE_STATE_DIR;
+    process.env.OMNIKES_LICENSE_STATE_DIR = '';
+    try {
+      const snapshot = await getEffectiveSubscriptionSnapshot(organization(token, installationId));
+      expect(snapshot).toEqual({
+        subscriptionStatus: 'FREE', subscriptionPlan: null, subscriptionExpiresAt: null,
+      });
+    } finally {
+      process.env.OMNIKES_LICENSE_STATE_DIR = previousDirectory;
+    }
+  });
+
+  it('does not call the licensing service for a non-expiring FREE grant', async () => {
+    const freeCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
+      evaluateSubscriptionEntitlement({
+        subscriptionStatus: 'FREE',
+        subscriptionPlan: null,
+        subscriptionExpiresAt: null,
+      }, capability, 'WRITE', new Date(now * 1000)).allowed,
+    );
+    const token = await createToken({
+      status: 'FREE', plan: 'FREE', subscriptionExpiresAt: null,
+      capabilities: freeCapabilities, iat: now - 3600, exp: now - 1, offlineUntil: now - 1,
+    });
+    const organizationModel = (await import('@omnikes/lib/prisma')).prisma.organization;
+    vi.mocked(organizationModel.findUnique).mockResolvedValue({
+      centralLicenseOrganizationId: centralOrganizationId,
+      centralLicenseInstallationId: installationId,
+      centralLicenseLastSyncAt: new Date(0),
+      centralLicenseToken: token,
+    } as never);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(syncCentralLicense(organizationId, true)).resolves.toMatchObject({
+        configured: true, synced: false, reason: 'FREE_LICENSE_LOCAL_ONLY',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('does not call the licensing service again for a valid perpetual license', async () => {
     const perpetualCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
       evaluateSubscriptionEntitlement({
@@ -176,6 +253,7 @@ describe('central signed license cache', () => {
     const snapshot = await getEffectiveSubscriptionSnapshot(organization(null, installationId));
     expect(snapshot.subscriptionStatus).toBe('EXPIRED');
     expect(snapshot.subscriptionPlan).toBeNull();
+    expect(snapshot.subscriptionExpiresAt).toBeNull();
   });
 
   it('uses the verified signed claims instead of mutable local database plan fields', async () => {

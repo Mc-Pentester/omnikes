@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import { parseLicenseRecord, signLicense } from "../src/index.ts";
 import {
   LICENSE_CAPABILITIES,
   READ_EXPORT_CAPABILITIES,
@@ -40,10 +42,17 @@ test("the Professional trial receives Professional capabilities for its valid pe
   );
 });
 
-test("a perpetual platform-granted FREE license receives all registered capabilities", () => {
+test("a non-expiring platform-granted FREE license receives all registered capabilities", () => {
   assert.deepEqual(
     resolveLicenseCapabilities(snapshot("FREE", "FREE", null), now),
     [...LICENSE_CAPABILITIES],
+  );
+});
+
+test("FREE status paired with a paid plan fails closed", () => {
+  assert.deepEqual(
+    resolveLicenseCapabilities(snapshot("OMNIKES_299", "FREE", null), now),
+    [...READ_EXPORT_CAPABILITIES],
   );
 });
 
@@ -96,4 +105,54 @@ test("PERPETUAL fails closed unless it is paired with Enterprise", () => {
     resolveLicenseCapabilities(snapshot("OMNIKES_249", "PERPETUAL", null), now),
     [],
   );
+});
+
+
+test("the Worker rejects an RPC FREE status paired with a paid plan", () => {
+  assert.throws(() => parseLicenseRecord({
+    installationId: "install-test-0000000000000001",
+    organizationId: "f972bf9d-2a07-4e2e-8e0d-c27f234b5f08",
+    subscriptionId: null,
+    planCode: "OMNIKES_299",
+    subscriptionStatus: "FREE",
+    subscriptionExpiresAt: null,
+    maxInstallations: 3,
+  }), /LICENSE_RPC_RESPONSE_INVALID/);
+});
+
+test("signing rejects a FREE status paired with a paid plan", async () => {
+  await assert.rejects(
+    () => signLicense({}, {
+      installationId: "install-test-0000000000000001",
+      organizationId: "f972bf9d-2a07-4e2e-8e0d-c27f234b5f08",
+      subscriptionId: null,
+      planCode: "OMNIKES_299",
+      subscriptionStatus: "FREE",
+      subscriptionExpiresAt: null,
+      maxInstallations: 3,
+    }),
+    /LICENSE_FREE_RECORD_INVALID/,
+  );
+});
+
+test("a non-expiring FREE license token has no subscription or offline expiry", async () => {
+  const pair = await webcrypto.subtle.generateKey(
+    { name: "Ed25519" }, true, ["sign", "verify"],
+  );
+  const privateKey = await webcrypto.subtle.exportKey("pkcs8", pair.privateKey);
+  const signed = await signLicense({
+    LICENSE_ED25519_PRIVATE_KEY_PKCS8: Buffer.from(privateKey).toString("base64"),
+  }, {
+    installationId: "install-test-0000000000000001",
+    organizationId: "f972bf9d-2a07-4e2e-8e0d-c27f234b5f08",
+    subscriptionId: null,
+    planCode: "FREE",
+    subscriptionStatus: "FREE",
+    subscriptionExpiresAt: null,
+    maxInstallations: 3,
+  });
+  assert.equal(signed.claims.status, "FREE");
+  assert.equal(signed.claims.subscriptionExpiresAt, null);
+  assert.equal(signed.claims.exp, 253402300799);
+  assert.equal(signed.claims.offlineUntil, 253402300799);
 });
