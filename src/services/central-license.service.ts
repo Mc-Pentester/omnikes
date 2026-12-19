@@ -496,6 +496,11 @@ export async function syncCentralLicense(organizationId: string, force = false) 
       if (cachedClaims.licenseTerm === 'PERPETUAL' && cachedClaims.status === 'PERPETUAL') {
         return { configured: true, synced: false, reason: 'PERPETUAL_LICENSE_LOCAL_ONLY', license: summarizeLicense(cachedClaims) };
       }
+      if (cachedClaims.status === 'FREE' && cachedClaims.plan === 'FREE' &&
+          cachedClaims.subscriptionExpiresAt === null &&
+          cachedClaims.exp === 253402300799 && cachedClaims.offlineUntil === 253402300799) {
+        return { configured: true, synced: false, reason: 'FREE_LICENSE_LOCAL_ONLY', license: summarizeLicense(cachedClaims) };
+      }
     } catch {
       // Invalid cached tokens are never treated as permanent; continue with normal refresh.
     }
