@@ -362,28 +362,33 @@ describe('perpetual license import persistence', () => {
     });
 
     // A malformed checkpoint must not block a grant with no time-based expiry.
-    writeFileSync(path.join(licenseStateDirectory, 'clock-checkpoint.json'), '{invalid');
+    const checkpointPath = path.join(licenseStateDirectory, 'clock-checkpoint.json');
+    writeFileSync(checkpointPath, '{invalid');
     const prismaMock = (await import('@omnikes/lib/prisma')).prisma;
     vi.mocked(prismaMock.$queryRaw).mockClear();
     vi.mocked(prismaMock.$executeRaw).mockClear();
     vi.mocked(prismaMock.organization.update).mockClear();
 
-    await expect(importPerpetualCentralLicense(organizationId, token))
-      .resolves.toMatchObject({ status: 'PERPETUAL', plan: 'OMNIKES_299' });
+    try {
+      await expect(importPerpetualCentralLicense(organizationId, token))
+        .resolves.toMatchObject({ status: 'PERPETUAL', plan: 'OMNIKES_299' });
 
-    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
-    expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1);
-    expect(prismaMock.organization.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: organizationId },
-      data: expect.objectContaining({
-        centralLicenseToken: token,
-        centralLicenseOrganizationId: centralOrganizationId,
-        centralLicenseInstallationId: installationId,
-        subscriptionStatus: 'PERPETUAL',
-        subscriptionPlan: 'OMNIKES_299',
-        subscriptionExpiresAt: null,
-      }),
-    }));
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+      expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(prismaMock.organization.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: organizationId },
+        data: expect.objectContaining({
+          centralLicenseToken: token,
+          centralLicenseOrganizationId: centralOrganizationId,
+          centralLicenseInstallationId: installationId,
+          subscriptionStatus: 'PERPETUAL',
+          subscriptionPlan: 'OMNIKES_299',
+          subscriptionExpiresAt: null,
+        }),
+      }));
+    } finally {
+      rmSync(checkpointPath, { force: true });
+    }
   });
 
   it('still rejects a non-perpetual token through the perpetual import path', async () => {
