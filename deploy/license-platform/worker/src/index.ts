@@ -144,6 +144,9 @@ function clientIp(request: Request): string {
 }
 
 export async function signLicense(env: Env, record: LicenseRecord) {
+  if (record.subscriptionStatus === "FREE" && record.planCode !== "FREE") {
+    throw new Error("LICENSE_FREE_RECORD_INVALID");
+  }
   const now = Math.floor(Date.now() / 1000);
   const capabilities = resolveLicenseCapabilities({
     planCode: record.planCode,
@@ -157,8 +160,9 @@ export async function signLicense(env: Env, record: LicenseRecord) {
   if (record.subscriptionStatus === 'PERPETUAL' && !perpetual) {
     throw new Error('LICENSE_PERPETUAL_RECORD_INVALID');
   }
-  const nonExpiringLicense = record.subscriptionStatus === "LEGACY" ||
-    (record.subscriptionStatus === "FREE" && !record.subscriptionExpiresAt);
+  const nonExpiringFree = record.subscriptionStatus === "FREE" &&
+    record.planCode === "FREE" && !record.subscriptionExpiresAt;
+  const nonExpiringLicense = record.subscriptionStatus === "LEGACY" || nonExpiringFree;
   const subscriptionEnd = nonExpiringLicense
     ? now + 30 * 86400
     : record.subscriptionExpiresAt
@@ -167,7 +171,6 @@ export async function signLicense(env: Env, record: LicenseRecord) {
   // A platform-granted FREE record without a subscription expiry is non-expiring.
   // Do not apply the paid-subscription offline window: OmniKes remains local-first
   // even when the optional cloud service is unavailable.
-  const nonExpiringFree = record.subscriptionStatus === "FREE" && !record.subscriptionExpiresAt;
   const expiresAt = perpetual || nonExpiringFree ? 253402300799 : readExportOnly
     ? now + 10 * 365 * 86400
     : Math.min(subscriptionEnd, now + 30 * 86400);
@@ -264,7 +267,8 @@ export function parseLicenseRecord(value: unknown): LicenseRecord {
       value.maxInstallations < 1 ||
       value.maxInstallations > 10000 ||
       (value.subscriptionStatus === 'PERPETUAL' &&
-        (value.planCode !== 'OMNIKES_299' || value.subscriptionExpiresAt !== null))) {
+        (value.planCode !== 'OMNIKES_299' || value.subscriptionExpiresAt !== null)) ||
+      (value.subscriptionStatus === 'FREE' && value.planCode !== 'FREE')) {
     throw new Error("LICENSE_RPC_RESPONSE_INVALID");
   }
 
