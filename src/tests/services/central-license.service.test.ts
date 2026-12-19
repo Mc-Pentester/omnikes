@@ -128,6 +128,30 @@ describe('central signed license cache', () => {
     });
   });
 
+  it('accepts a non-expiring FREE token without imposing a seven-day offline deadline', async () => {
+    const freeCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
+      evaluateSubscriptionEntitlement({
+        subscriptionStatus: 'FREE',
+        subscriptionPlan: null,
+        subscriptionExpiresAt: null,
+      }, capability, 'WRITE', new Date(now * 1000)).allowed,
+    );
+    const token = await createToken({
+      status: 'FREE',
+      plan: 'FREE',
+      subscriptionExpiresAt: null,
+      capabilities: freeCapabilities,
+      exp: 253402300799,
+      offlineUntil: 253402300799,
+    });
+    const snapshot = await getEffectiveSubscriptionSnapshot(organization(token, installationId));
+    expect(snapshot).toEqual({
+      subscriptionStatus: 'FREE',
+      subscriptionPlan: null,
+      subscriptionExpiresAt: null,
+    });
+  });
+
   it('does not call the licensing service again for a valid perpetual license', async () => {
     const perpetualCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
       evaluateSubscriptionEntitlement({
@@ -176,6 +200,7 @@ describe('central signed license cache', () => {
     const snapshot = await getEffectiveSubscriptionSnapshot(organization(null, installationId));
     expect(snapshot.subscriptionStatus).toBe('EXPIRED');
     expect(snapshot.subscriptionPlan).toBeNull();
+    expect(snapshot.subscriptionExpiresAt).toBeNull();
   });
 
   it('uses the verified signed claims instead of mutable local database plan fields', async () => {
