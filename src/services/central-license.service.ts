@@ -576,15 +576,6 @@ export async function getEffectiveSubscriptionSnapshot(
     if (!organization.centralLicenseOrganizationId) {
       throw new CentralLicenseError('LICENSE_CENTRAL_ORGANIZATION_MAPPING_MISSING', 403);
     }
-    const checkpointMs = await advanceClockCheckpoint(identity, nowMs, organization.id);
-    if (isClockRollbackDetected(nowMs, checkpointMs)) {
-      return {
-        subscriptionStatus: 'EXPIRED',
-        subscriptionPlan: null,
-        subscriptionExpiresAt: null,
-      };
-    }
-
     const claims = await verifyLicenseToken(
       organization.centralLicenseToken,
       organization.centralLicenseOrganizationId,
@@ -595,6 +586,20 @@ export async function getEffectiveSubscriptionSnapshot(
     const permanent = claims.licenseTerm === 'PERPETUAL' && claims.status === 'PERPETUAL';
     const nonExpiringFree = claims.status === 'FREE' && claims.plan === 'FREE' &&
       claims.subscriptionExpiresAt === null;
+
+    // Non-expiring grants have no time-based entitlement to protect. In particular,
+    // a FREE installation must not be blocked by an absent optional clock-state file.
+    if (!permanent && !nonExpiringFree) {
+      const checkpointMs = await advanceClockCheckpoint(identity, nowMs, organization.id);
+      if (isClockRollbackDetected(nowMs, checkpointMs)) {
+        return {
+          subscriptionStatus: 'EXPIRED',
+          subscriptionPlan: null,
+          subscriptionExpiresAt: null,
+        };
+      }
+    }
+
     const status = !permanent && !nonExpiringFree && claims.mode === 'FULL' &&
       (now > claims.offlineUntil || now > claims.exp)
       ? 'EXPIRED'
