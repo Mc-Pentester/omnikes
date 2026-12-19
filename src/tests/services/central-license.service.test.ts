@@ -152,6 +152,28 @@ describe('central signed license cache', () => {
     });
   });
 
+  it('does not require a clock-state directory for a valid non-expiring FREE token', async () => {
+    const freeCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
+      evaluateSubscriptionEntitlement({
+        subscriptionStatus: 'FREE', subscriptionPlan: null, subscriptionExpiresAt: null,
+      }, capability, 'WRITE', new Date(now * 1000)).allowed,
+    );
+    const token = await createToken({
+      status: 'FREE', plan: 'FREE', subscriptionExpiresAt: null,
+      capabilities: freeCapabilities, iat: now - 3600, exp: now - 1, offlineUntil: now - 1,
+    });
+    const previousDirectory = process.env.OMNIKES_LICENSE_STATE_DIR;
+    process.env.OMNIKES_LICENSE_STATE_DIR = '';
+    try {
+      const snapshot = await getEffectiveSubscriptionSnapshot(organization(token, installationId));
+      expect(snapshot).toEqual({
+        subscriptionStatus: 'FREE', subscriptionPlan: null, subscriptionExpiresAt: null,
+      });
+    } finally {
+      process.env.OMNIKES_LICENSE_STATE_DIR = previousDirectory;
+    }
+  });
+
   it('does not call the licensing service for a non-expiring FREE grant', async () => {
     const freeCapabilities = SUBSCRIPTION_CAPABILITIES.filter((capability) =>
       evaluateSubscriptionEntitlement({
