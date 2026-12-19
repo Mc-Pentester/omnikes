@@ -388,6 +388,7 @@ async function persistVerifiedLicense(
            ),
            "centralLicenseLastObservedAt" = GREATEST(
              COALESCE("centralLicenseLastObservedAt", ${new Date(0)}),
+             COALESCE("centralLicenseLastSyncAt", ${new Date(0)}),
              ${new Date(clockHighWater)}
            )
      WHERE "id" = ${organizationId}
