@@ -72,7 +72,7 @@ export function Sidebar({ compact = false, onToggleCompact }: SidebarProps) {
 
   useEffect(() => {
     let mounted = true;
-    fetch('/api/auth/me').then((response) => (response.ok ? response.json() : null)).then((data) => {
+    fetch('/api/auth/me', { cache: 'no-store' }).then((response) => (response.ok ? response.json() : null)).then((data) => {
       if (mounted) {
         setCanAccessAdministration(data?.user?.canAccessAdministration === true || data?.user?.canManageStores === true || data?.user?.canManageRoles === true);
         setCanReturnSale(data?.user?.canReturnSale === true);

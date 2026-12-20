@@ -35,6 +35,15 @@ export class PlatformRoleRepository {
     return permissions.includes(permissionCode);
   }
 
+  async canManageSubscriptions(userId: string): Promise<boolean> {
+    const [isPlatformOperator, hasPermission] = await Promise.all([
+      this.hasRole(userId, PLATFORM_OPERATOR_ROLE),
+      this.hasPermission(userId, PLATFORM_SUBSCRIPTION_PERMISSION),
+    ]);
+
+    return isPlatformOperator && hasPermission;
+  }
+
   async hasRole(userId: string, roleName: string): Promise<boolean> {
     const assignment = await prisma.platformUserRole.findFirst({
       where: {
