@@ -18,7 +18,7 @@ export async function GET(
     const { id: storeId } = await params;
 
     // Verify store access before fetching
-    await requireStoreAccess(request, storeId);
+    await requireStoreAccess(request, storeId, { allowInactive: true });
 
     const store = await storeService.getStore(storeId, organizationId);
 
