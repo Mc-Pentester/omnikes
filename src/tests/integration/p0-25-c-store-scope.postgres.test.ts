@@ -11,6 +11,7 @@ describe('P0-25-C - RBAC store scope organization boundary', () => {
   let scopedRoleId = '';
   let malformedRoleId = '';
   let scopedUserId = '';
+  let inactiveStoreId = '';
 
   beforeAll(async () => {
     const admin = await prisma.user.findUniqueOrThrow({
@@ -74,6 +75,17 @@ describe('P0-25-C - RBAC store scope organization boundary', () => {
 
     scopedUserId = scopedUser.id;
 
+    const inactiveStore = await prisma.store.create({
+      data: {
+        organizationId: orgAId,
+        name: 'P0-25-C Inactive Store',
+        code: `P0-25-C-INACTIVE-${suffix}`,
+        isActive: false,
+      },
+      select: { id: true },
+    });
+    inactiveStoreId = inactiveStore.id;
+
     await prisma.userRole.createMany({
 
       data: [
@@ -91,6 +103,11 @@ describe('P0-25-C - RBAC store scope organization boundary', () => {
     expect(authorizedStoreIds).not.toContain(storeBId);
   });
 
+  it('denies inactive stores for operations but permits explicit reactivation access', async () => {
+    expect(await roleRepository.canAccessStore(adminAId, inactiveStoreId)).toBe(false);
+    expect(await roleRepository.canAccessStore(adminAId, inactiveStoreId, { allowInactive: true })).toBe(true);
+  });
+
   it('denies direct access to a store from another organization', async () => {
     expect(await roleRepository.canAccessStore(adminAId, storeAId)).toBe(true);
     expect(await roleRepository.canAccessStore(adminAId, storeBId)).toBe(false);
@@ -100,6 +117,10 @@ describe('P0-25-C - RBAC store scope organization boundary', () => {
   afterAll(async () => {
     if (scopedUserId) {
       await prisma.user.delete({ where: { id: scopedUserId } });
+    }
+
+    if (inactiveStoreId) {
+      await prisma.store.delete({ where: { id: inactiveStoreId } }).catch(() => undefined);
     }
 
     await prisma.role.deleteMany({
