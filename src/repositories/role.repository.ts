@@ -144,7 +144,7 @@ export class RoleRepository {
       }),
       prisma.store.findUnique({
         where: { id: storeId },
-        select: { organizationId: true },
+        select: { organizationId: true, isActive: true },
       }),
     ]);
 
@@ -152,7 +152,7 @@ export class RoleRepository {
       return false;
     }
 
-    if (user.organizationId !== store.organizationId) {
+    if (user.organizationId !== store.organizationId || !store.isActive) {
       return false;
     }
 
