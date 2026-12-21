@@ -36,6 +36,14 @@ export class CashService {
     await storeService.validateStoreBelongsToOrganization(data.storeId, organizationId);
     try {
       return await prisma.$transaction(async (tx) => {
+      const activeStore = await tx.store.findFirst({
+        where: { id: data.storeId, organizationId, isActive: true },
+        select: { id: true },
+      });
+      if (!activeStore) {
+        throw new Error('Store not found, inactive, or does not belong to this organization');
+      }
+
       const existing = await tx.cashSession.findFirst({
         where: { organizationId, storeId: data.storeId, status: 'OPEN' },
         select: { id: true },
