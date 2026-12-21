@@ -33,7 +33,7 @@ export async function GET(
 
     // Verify store access using the inventory's real storeId
     if (inventory.storeId) {
-      await requireStoreAccess(request, inventory.storeId);
+      await requireStoreAccess(request, inventory.storeId, { allowInactive: true });
     }
 
     return NextResponse.json(inventory);
