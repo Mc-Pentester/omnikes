@@ -123,7 +123,7 @@ describe('P0-21-B API Cross-Store Isolation Tests', () => {
       const response = await POSTActivate(request, { params: Promise.resolve({ id: storeB }) });
 
       expect(response.status).toBe(403);
-      expect(requireStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB);
+      expect(requireStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB, { allowInactive: true });
       expect(storeService.activate).not.toHaveBeenCalled();
     });
   });
