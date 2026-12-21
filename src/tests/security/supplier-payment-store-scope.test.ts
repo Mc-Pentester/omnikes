@@ -74,7 +74,7 @@ describe('Supplier payment API store-scope authorization', () => {
     const response = await listSupplierPayments(request);
 
     expect(response.status).toBe(403);
-    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB, { allowInactive: true });
+    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB);
     expect(mockList).not.toHaveBeenCalled();
   });
 
@@ -107,7 +107,7 @@ describe('Supplier payment API store-scope authorization', () => {
     const response = await createSupplierPayment(request);
 
     expect(response.status).toBe(403);
-    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB, { allowInactive: true });
+    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB);
     expect(mockFindIdempotency).not.toHaveBeenCalled();
     expect(mockTransaction).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
