@@ -713,7 +713,7 @@ export default function HomePage() {
     setCustomerSearch('');
     setAmountReceived('');
     setPaymentMethod('CASH');
-    localStorage.removeItem('omnikes_pending_cart');
+    if (pendingCartStorageKey) localStorage.removeItem(pendingCartStorageKey);
   };
 
   if (loading) {
@@ -771,6 +771,7 @@ export default function HomePage() {
               onChange={(e) => {
                 const store = stores.find(s => s.id === e.target.value && s.isActive);
                 if (store && store.id !== currentStoreId) {
+                  persistCartState();
                   // A pending sale belongs to its original store; never carry
                   // its in-memory cart into a different store context.
                   setCart([]);
