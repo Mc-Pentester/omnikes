@@ -19,7 +19,7 @@ export async function GET(
 
     // Check store access
     if (proforma.storeId) {
-      await requireStoreAccess(request, proforma.storeId);
+      await requireStoreAccess(request, proforma.storeId, { allowInactive: true });
     }
 
     return NextResponse.json(proforma);
