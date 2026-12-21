@@ -33,7 +33,7 @@ export async function GET(
 
     // Verify store access
     if (sale.storeId) {
-      await requireStoreAccess(request, sale.storeId);
+      await requireStoreAccess(request, sale.storeId, { allowInactive: true });
     }
 
     return NextResponse.json(sale);
