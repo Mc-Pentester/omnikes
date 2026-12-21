@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     await requirePermission(request, 'purchase.read');
     const { searchParams } = new URL(request.url);
     const requestedStoreId = searchParams.get('storeId') || undefined;
-    if (requestedStoreId) await requireStoreAccess(request, requestedStoreId);
+    if (requestedStoreId) await requireStoreAccess(request, requestedStoreId, { allowInactive: true });
     const authorizedStoreIds = await getAuthorizedStoreIds(request);
     const purchases = await purchaseService.list(organizationId, {
       storeId: requestedStoreId,
