@@ -114,7 +114,7 @@ export class InventoryService {
     targetId: string,
     organizationId: string,
   ) {
-    return tx.$queryRaw<Array<{ id: string; variantId: string; quantity: number; reservedQuantity: number }>>`
+    return tx.$queryRaw<Array<{ id: string; variantId: string; quantity: number; reservedQuantity: number; isActive: boolean }>>`
       SELECT i."id", i."variantId", i."quantity", i."reservedQuantity", s."isActive"
       FROM "inventories" i
       INNER JOIN "stores" s ON s."id" = i."storeId"
