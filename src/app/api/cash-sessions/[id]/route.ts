@@ -33,9 +33,11 @@ export async function POST(request: NextRequest) {
     const id = idFrom(request);
     const session = await cashService.getById(organizationId, id);
     if (!session) return NextResponse.json({ error: 'Cash session not found' }, { status: 404 });
-    await requireStoreAccess(request, session.storeId);
     const body = await request.json();
     const action = body.action;
+    // Closing an already-open session must remain possible after store deactivation;
+    // new cash movements still require an active store.
+    await requireStoreAccess(request, session.storeId, { allowInactive: action === 'close' });
     if (action === 'movement') {
       await requirePermission(request, 'cash.movement');
       return NextResponse.json(await cashService.addMovement(organizationId, session.storeId, id, user.id, body), { status: 201 });
