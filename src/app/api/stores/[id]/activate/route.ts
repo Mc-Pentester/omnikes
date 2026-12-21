@@ -16,7 +16,7 @@ export async function POST(
     const { id: storeId } = await params;
 
     // Verify store access before activating
-    await requireStoreAccess(request, storeId);
+    await requireStoreAccess(request, storeId, { allowInactive: true });
 
     const store = await storeService.activate(storeId, organizationId);
 
