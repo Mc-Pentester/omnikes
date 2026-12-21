@@ -95,7 +95,7 @@ describe('Purchase API store-scope authorization', () => {
     const response = await createPurchase(request);
 
     expect(response.status).toBe(403);
-    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB, { allowInactive: true });
+    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB);
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
@@ -122,7 +122,7 @@ describe('Purchase API store-scope authorization', () => {
     const response = await handler(request, context);
 
     expect(response.status).toBe(403);
-    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB, { allowInactive: true });
+    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB);
     expect(mockCancel).not.toHaveBeenCalled();
     expect(mockOrder).not.toHaveBeenCalled();
     expect(mockReceive).not.toHaveBeenCalled();
