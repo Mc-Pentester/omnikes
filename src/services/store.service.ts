@@ -33,10 +33,10 @@ export class StoreService {
    * This is a critical security check for multi-tenant isolation
    */
   async validateStoreBelongsToOrganization(storeId: string, organizationId: string): Promise<void> {
-    const belongs = await storeRepository.belongsToOrganization(storeId, organizationId);
+    const store = await storeRepository.findById(storeId, organizationId);
     
-    if (!belongs) {
-      throw new Error('Store not found or does not belong to this organization');
+    if (!store || !store.isActive) {
+      throw new Error('Store not found, inactive, or does not belong to this organization');
     }
   }
 

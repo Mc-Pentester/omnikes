@@ -145,9 +145,13 @@ export async function requireRole(request: NextRequest, roleName: string): Promi
  * Require user to be authorized to access a specific store
  * Throws error if not authenticated or not authorized for the store
  */
-export async function requireStoreAccess(request: NextRequest, storeId: string): Promise<void> {
+export async function requireStoreAccess(
+  request: NextRequest,
+  storeId: string,
+  options: { allowInactive?: boolean } = {},
+): Promise<void> {
   const user = await requireAuthenticatedUser(request);
-  const canAccess = await roleRepository.canAccessStore(user.id, storeId);
+  const canAccess = await roleRepository.canAccessStore(user.id, storeId, options);
   
   if (!canAccess) {
     throw new Error('Not authorized to access this store');

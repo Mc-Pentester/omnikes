@@ -114,8 +114,8 @@ export class InventoryService {
     targetId: string,
     organizationId: string,
   ) {
-    return tx.$queryRaw<Array<{ id: string; variantId: string; quantity: number; reservedQuantity: number }>>`
-      SELECT i."id", i."variantId", i."quantity", i."reservedQuantity"
+    return tx.$queryRaw<Array<{ id: string; variantId: string; quantity: number; reservedQuantity: number; isActive: boolean }>>`
+      SELECT i."id", i."variantId", i."quantity", i."reservedQuantity", s."isActive"
       FROM "inventories" i
       INNER JOIN "stores" s ON s."id" = i."storeId"
       WHERE (i."id" = ${sourceId} OR i."id" = ${targetId})
@@ -236,6 +236,9 @@ export class InventoryService {
       const source = rows.find((row) => row.id === inventoryId);
       const target = rows.find((row) => row.id === data.targetInventoryId);
       if (!source || !target) throw new Error('Inventory not found or access denied');
+      if (!source.isActive || !target.isActive) {
+        throw new Error('Inventory transfers require active source and destination stores');
+      }
       if (source.variantId !== target.variantId) {
         throw new Error('Transfer destination must use the same product variant');
       }

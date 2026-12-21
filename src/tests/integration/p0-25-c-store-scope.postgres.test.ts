@@ -11,6 +11,8 @@ describe('P0-25-C - RBAC store scope organization boundary', () => {
   let scopedRoleId = '';
   let malformedRoleId = '';
   let scopedUserId = '';
+  let inactiveStoreId = '';
+  let inactiveRoleId = '';
 
   beforeAll(async () => {
     const admin = await prisma.user.findUniqueOrThrow({
@@ -74,11 +76,33 @@ describe('P0-25-C - RBAC store scope organization boundary', () => {
 
     scopedUserId = scopedUser.id;
 
+    const inactiveStore = await prisma.store.create({
+      data: {
+        organizationId: orgAId,
+        name: 'P0-25-C Inactive Store',
+        code: `P0-25-C-INACTIVE-${suffix}`,
+        isActive: false,
+      },
+      select: { id: true },
+    });
+    inactiveStoreId = inactiveStore.id;
+
+    const inactiveRole = await prisma.role.create({
+      data: {
+        organizationId: orgAId,
+        name: `P0-25-C-INACTIVE-SCOPED-${suffix}`,
+        isGlobal: false,
+        storeId: inactiveStoreId,
+      },
+    });
+    inactiveRoleId = inactiveRole.id;
+
     await prisma.userRole.createMany({
 
       data: [
         { userId: scopedUserId, roleId: scopedRoleId },
         { userId: scopedUserId, roleId: malformedRoleId },
+        { userId: scopedUserId, roleId: inactiveRoleId },
       ],
     });
   });
@@ -89,6 +113,11 @@ describe('P0-25-C - RBAC store scope organization boundary', () => {
     expect(authorizedStoreIds).not.toBeNull();
     expect(authorizedStoreIds).toContain(storeAId);
     expect(authorizedStoreIds).not.toContain(storeBId);
+  });
+
+  it('denies inactive stores for operations but permits explicit reactivation access', async () => {
+    expect(await roleRepository.canAccessStore(scopedUserId, inactiveStoreId)).toBe(false);
+    expect(await roleRepository.canAccessStore(scopedUserId, inactiveStoreId, { allowInactive: true })).toBe(true);
   });
 
   it('denies direct access to a store from another organization', async () => {
@@ -104,9 +133,13 @@ describe('P0-25-C - RBAC store scope organization boundary', () => {
 
     await prisma.role.deleteMany({
       where: {
-        id: { in: [scopedRoleId, malformedRoleId] },
+        id: { in: [scopedRoleId, malformedRoleId, inactiveRoleId] },
       },
     });
+
+    if (inactiveStoreId) {
+      await prisma.store.delete({ where: { id: inactiveStoreId } }).catch(() => undefined);
+    }
 
     await prisma.$disconnect();
   });

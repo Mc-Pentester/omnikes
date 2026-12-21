@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
 
     // If storeId is provided, verify store access
     if (storeId) {
-      await requireStoreAccess(request, storeId);
+      await requireStoreAccess(request, storeId, { allowInactive: true });
     }
 
     const authorizedStoreIds = await getAuthorizedStoreIds(request);

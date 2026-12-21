@@ -125,6 +125,36 @@ describe('P1-D - Inventory transfer movement runtime coherence', () => {
     expect(targetAfter.quantity).toBe(targetQuantity + transferQuantity);
   });
 
+  it('rejects transfers when the destination store is inactive', async () => {
+    const target = await prisma.inventory.findUniqueOrThrow({
+      where: { id: targetId },
+      select: { storeId: true },
+    });
+    const store = await prisma.store.findUniqueOrThrow({
+      where: { id: target.storeId },
+      select: { isActive: true },
+    });
+
+    await prisma.store.update({
+      where: { id: target.storeId },
+      data: { isActive: false },
+    });
+
+    try {
+      await expect(inventoryService.transferInventory(sourceId, organizationId, {
+        targetInventoryId: targetId,
+        quantity: 1,
+        referenceId: `${referenceId}-INACTIVE`,
+        notes: 'P1-D inactive destination rejection',
+      })).rejects.toThrow('Inventory transfers require active source and destination stores');
+    } finally {
+      await prisma.store.update({
+        where: { id: target.storeId },
+        data: { isActive: store.isActive },
+      });
+    }
+  });
+
   afterAll(async () => {
     if (referenceId) {
       await prisma.inventoryMovement.deleteMany({ where: { referenceId } }).catch(() => undefined);

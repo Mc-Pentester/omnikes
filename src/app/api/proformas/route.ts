@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
 
     // If a specific store is requested, verify access
     if (storeId) {
-      await requireStoreAccess(request, storeId);
+      await requireStoreAccess(request, storeId, { allowInactive: true });
     }
 
     const authorizedStoreIds = await getAuthorizedStoreIds(request);

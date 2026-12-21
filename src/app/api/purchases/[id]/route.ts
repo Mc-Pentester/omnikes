@@ -23,7 +23,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const { id } = await context.params;
     const purchase = await purchaseService.getById(id, organizationId);
     if (!purchase) return NextResponse.json({ error: 'Purchase not found' }, { status: 404 });
-    await requireStoreAccess(request, purchase.storeId);
+    await requireStoreAccess(request, purchase.storeId, { allowInactive: true });
     return NextResponse.json(purchase);
   } catch (error) {
     const authResponse = authErrorResponse(error);

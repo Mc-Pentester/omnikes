@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
     await requirePermission(request, 'cash.read');
     const storeId = new URL(request.url).searchParams.get('storeId');
     if (!storeId) return NextResponse.json({ error: 'storeId is required' }, { status: 400 });
-    await requireStoreAccess(request, storeId);
+    await requireStoreAccess(request, storeId, { allowInactive: true });
     return NextResponse.json(await cashService.getOpenSession(organizationId, storeId));
   } catch (error) {
     if (error instanceof ZodError) return NextResponse.json({ error: 'Invalid request data' }, { status: 400 });

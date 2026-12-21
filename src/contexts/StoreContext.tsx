@@ -1,8 +1,10 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
+import { useAuth } from '@omnikes/contexts/AuthContext';
 
-const LOCAL_STORAGE_KEY = 'omnikes.currentStoreId';
+const LEGACY_LOCAL_STORAGE_KEY = 'omnikes.currentStoreId';
+const LOCAL_STORAGE_KEY_PREFIX = 'omnikes.currentStoreId';
 
 interface Store {
   id: string;
@@ -27,66 +29,76 @@ interface StoreContextType {
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const { user, loading: authLoading } = useAuth();
   const [currentStore, setCurrentStoreState] = useState<Store | null>(null);
   const [loading, setLoading] = useState(true);
+  const organizationId = user?.organizationId ?? null;
+  const storageKey = organizationId
+    ? `${LOCAL_STORAGE_KEY_PREFIX}:${organizationId}`
+    : null;
 
-  // Load store from localStorage on mount
   useEffect(() => {
-    let isMounted = true;
+    let active = true;
+    setCurrentStoreState(null);
+
+    if (authLoading) {
+      setLoading(true);
+      return () => { active = false; };
+    }
+
+    if (!organizationId || !storageKey) {
+      setLoading(false);
+      return () => { active = false; };
+    }
+
+    setLoading(true);
     try {
-      const storedStoreId = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (storedStoreId && isMounted) {
-        // We only store the ID, the actual store validation happens in the component
-        // Defer state update to avoid synchronous setState in effect
-        setTimeout(() => {
-          if (isMounted) {
-            setCurrentStoreState({ id: storedStoreId } as Store);
-          }
-        }, 0);
+      // Never reuse the old global key: it could point to another tenant.
+      localStorage.removeItem(LEGACY_LOCAL_STORAGE_KEY);
+      const storedStoreId = localStorage.getItem(storageKey);
+      if (storedStoreId && active) {
+        // The POS hydrates and validates this ID against the authenticated
+        // organization's active store list before enabling transactions.
+        setCurrentStoreState({ id: storedStoreId } as Store);
       }
     } catch (error) {
       console.error('Error loading store from localStorage:', error);
     } finally {
-      if (isMounted) {
-        setLoading(false);
-      }
+      if (active) setLoading(false);
     }
-    return () => {
-      isMounted = false;
-    };
-  }, []);
 
-  const setCurrentStore = (store: Store | null) => {
-    setCurrentStoreState(store);
-    
-    if (store) {
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY, store.id);
-      } catch (error) {
-        console.error('Error saving store to localStorage:', error);
-      }
-    } else {
-      clearCurrentStore();
-    }
-  };
+    return () => { active = false; };
+  }, [authLoading, organizationId, storageKey]);
 
-  const clearCurrentStore = () => {
+  const clearCurrentStore = useCallback(() => {
     setCurrentStoreState(null);
+    if (!storageKey) return;
     try {
-      localStorage.removeItem(LOCAL_STORAGE_KEY);
+      localStorage.removeItem(storageKey);
     } catch (error) {
       console.error('Error clearing store from localStorage:', error);
     }
-  };
+  }, [storageKey]);
+
+  const setCurrentStore = useCallback((store: Store | null) => {
+    setCurrentStoreState(store);
+    if (!storageKey) return;
+    try {
+      if (store) localStorage.setItem(storageKey, store.id);
+      else localStorage.removeItem(storageKey);
+    } catch (error) {
+      console.error('Error saving store to localStorage:', error);
+    }
+  }, [storageKey]);
 
   return (
-    <StoreContext.Provider 
-      value={{ 
-        currentStore, 
-        currentStoreId: currentStore?.id || null, 
-        setCurrentStore, 
+    <StoreContext.Provider
+      value={{
+        currentStore,
+        currentStoreId: currentStore?.id || null,
+        setCurrentStore,
         clearCurrentStore,
-        loading 
+        loading,
       }}
     >
       {children}

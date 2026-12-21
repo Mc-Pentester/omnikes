@@ -69,7 +69,7 @@ describe('P1-G report API authorization contract', () => {
 
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: 'Not authorized to access this store' });
-    expect(requireStoreAccess).toHaveBeenCalledWith(expect.anything(), 'store-other');
+    expect(requireStoreAccess).toHaveBeenCalledWith(expect.anything(), 'store-other', { allowInactive: true });
     expect(getAuthorizedStoreIds).not.toHaveBeenCalled();
     expect(salesReportService.getSummary).not.toHaveBeenCalled();
   });

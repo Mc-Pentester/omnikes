@@ -121,7 +121,7 @@ describe('Supplier payment API store-scope authorization', () => {
     const response = await getSupplierBalance(request, context);
 
     expect(response.status).toBe(403);
-    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB);
+    expect(mockStoreAccess).toHaveBeenCalledWith(expect.anything(), storeB, { allowInactive: true });
     expect(mockBalance).not.toHaveBeenCalled();
   });
 
