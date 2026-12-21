@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     const id = idFrom(request);
     const session = await cashService.getById(organizationId, id);
     if (!session) return NextResponse.json({ error: 'Cash session not found' }, { status: 404 });
-    await requireStoreAccess(request, session.storeId);
+    await requireStoreAccess(request, session.storeId, { allowInactive: true });
     return NextResponse.json(await cashService.summary(organizationId, id));
   } catch (error) {
     if (error instanceof Error && error.message.includes('Authentication')) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
