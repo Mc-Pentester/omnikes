@@ -11,7 +11,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const { id: supplierId } = await context.params;
     const { searchParams } = new URL(request.url);
     const requestedStoreId = searchParams.get('storeId') || undefined;
-    if (requestedStoreId) await requireStoreAccess(request, requestedStoreId);
+    if (requestedStoreId) await requireStoreAccess(request, requestedStoreId, { allowInactive: true });
     const authorizedStoreIds = await getAuthorizedStoreIds(request);
     return NextResponse.json(await supplierPaymentService.supplierBalance(
       organizationId,
