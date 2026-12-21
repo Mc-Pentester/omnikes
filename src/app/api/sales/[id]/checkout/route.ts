@@ -237,7 +237,7 @@ export async function POST(
           where: { id: sale.storeId },
           include: { organization: true },
         });
-        if (!storeAccess || storeAccess.organizationId !== organizationId) {
+        if (!storeAccess || storeAccess.organizationId !== checkoutOrganizationId || !storeAccess.isActive) {
           throw new Error('Not authorized to access this store');
         }
       }
