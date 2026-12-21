@@ -98,6 +98,10 @@ export default function HomePage() {
   const barcodeLookupInProgress = useRef(false);
   const barcodeQueueRef = useRef<string[]>([]);
 
+  const pendingCartStorageKey = user && currentStoreId
+    ? `omnikes_pending_cart:${user.organizationId}:${currentStoreId}`
+    : null;
+
   const generateOrderNumber = useCallback(() => `SALE-${Date.now()}`, []);
   const generatePaymentReference = useCallback(() => `PAY-${Date.now()}`, []);
   const handleScaleReading = useCallback((reading: { weightGrams: number; stable: boolean }) => {
@@ -133,8 +137,10 @@ export default function HomePage() {
 
   // Persist cart state when navigating to cash page
   const persistCartState = useCallback(() => {
-    if (currentSaleId && cart.length > 0) {
+    if (pendingCartStorageKey && user && currentSaleId && cart.length > 0) {
       const cartState = {
+        organizationId: user.organizationId,
+        storeId: currentStoreId,
         currentSaleId,
         cart,
         serverTotals,
@@ -143,16 +149,21 @@ export default function HomePage() {
         selectedCustomer,
         discountAmount,
       };
-      localStorage.setItem('omnikes_pending_cart', JSON.stringify(cartState));
+      localStorage.setItem(pendingCartStorageKey, JSON.stringify(cartState));
     }
-  }, [currentSaleId, cart, serverTotals, paymentMethod, amountReceived, selectedCustomer, discountAmount]);
+  }, [pendingCartStorageKey, user, currentStoreId, currentSaleId, cart, serverTotals, paymentMethod, amountReceived, selectedCustomer, discountAmount]);
 
   // Restore cart state when returning from cash page
   const restoreCartState = useCallback(() => {
-    const saved = localStorage.getItem('omnikes_pending_cart');
+    if (!pendingCartStorageKey || !user || !currentStoreId) return;
+    const saved = localStorage.getItem(pendingCartStorageKey);
     if (saved) {
       try {
         const cartState = JSON.parse(saved);
+        if (cartState.organizationId !== user.organizationId || cartState.storeId !== currentStoreId) {
+          localStorage.removeItem(pendingCartStorageKey);
+          return;
+        }
         setCurrentSaleId(cartState.currentSaleId);
         setCart(cartState.cart);
         setServerTotals(cartState.serverTotals);
@@ -160,13 +171,13 @@ export default function HomePage() {
         setAmountReceived(cartState.amountReceived);
         setSelectedCustomer(cartState.selectedCustomer);
         setDiscountAmount(cartState.discountAmount ?? '0');
-        localStorage.removeItem('omnikes_pending_cart');
+        localStorage.removeItem(pendingCartStorageKey);
       } catch (error) {
         console.error('Failed to restore cart state:', error);
-        localStorage.removeItem('omnikes_pending_cart');
+        localStorage.removeItem(pendingCartStorageKey);
       }
     }
-  }, []);
+  }, [pendingCartStorageKey, user, currentStoreId]);
 
   useEffect(() => {
     if (!loading && !error) {
@@ -381,14 +392,14 @@ export default function HomePage() {
 
   // Restore cart state on mount if returning from cash page
   useEffect(() => {
-    if (!user || loading || error) return;
+    if (!user || loading || error || storeLoading || !storesValidated) return;
 
     const timer = window.setTimeout(() => {
       restoreCartState();
     }, 0);
 
     return () => window.clearTimeout(timer);
-  }, [user, loading, error, restoreCartState]);
+  }, [user, loading, error, storeLoading, storesValidated, restoreCartState]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -673,7 +684,7 @@ export default function HomePage() {
       setSelectedCustomer('');
       setCustomerSearch('');
       setServerTotals(null);
-      localStorage.removeItem('omnikes_pending_cart');
+      if (pendingCartStorageKey) localStorage.removeItem(pendingCartStorageKey);
       setTimeout(() => {
         const searchInput = document.getElementById('product-search') as HTMLInputElement;
         searchInput?.focus();
@@ -758,8 +769,19 @@ export default function HomePage() {
             <select
               value={currentStoreId || ''}
               onChange={(e) => {
-                const store = stores.find(s => s.id === e.target.value);
-                if (store) setCurrentStore(store);
+                const store = stores.find(s => s.id === e.target.value && s.isActive);
+                if (store && store.id !== currentStoreId) {
+                  // A pending sale belongs to its original store; never carry
+                  // its in-memory cart into a different store context.
+                  setCart([]);
+                  setCurrentSaleId(null);
+                  setServerTotals(null);
+                  setSelectedCustomer('');
+                  setDiscountAmount('0');
+                  setAmountReceived('');
+                  setPaymentMethod('CASH');
+                  setCurrentStore(store);
+                }
               }}
               className="h-10 px-3 border border-[var(--border)] bg-[var(--surface)] rounded-[var(--radius-md)] text-sm font-medium text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-soft)]"
               aria-label="Sélectionner un magasin"
