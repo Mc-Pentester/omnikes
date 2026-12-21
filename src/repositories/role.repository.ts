@@ -136,7 +136,7 @@ export class RoleRepository {
     return organizationStores.map((store) => store.id);
   }
 
-  async canAccessStore(userId: string, storeId: string): Promise<boolean> {
+  async canAccessStore(userId: string, storeId: string, options: { allowInactive?: boolean } = {}): Promise<boolean> {
     const [user, store] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -152,7 +152,7 @@ export class RoleRepository {
       return false;
     }
 
-    if (user.organizationId !== store.organizationId || !store.isActive) {
+    if (user.organizationId !== store.organizationId || (!options.allowInactive && !store.isActive)) {
       return false;
     }
 
