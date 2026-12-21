@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
 
     // If storeId is provided, verify store access
     if (storeId) {
-      await requireStoreAccess(request, storeId);
+      await requireStoreAccess(request, storeId, { allowInactive: true });
     }
 
     // Get authorized store IDs for scoped users
